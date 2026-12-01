@@ -1,5 +1,13 @@
 export const USER_ROLES = ['นักศึกษา', 'อาจารย์', 'เจ้าหน้าที่', 'บุคลากร'] as const;
 
+export const CLINIC_PHONE = '0864584367';
+export const EMERGENCY_HOTLINE = '1669';
+
+export const SERVICE_TIME_SLOTS = [
+  'ช่วงเช้า 08:30–12:00 น.',
+  'ช่วงบ่าย 13:00–16:30 น.',
+] as const;
+
 export const STANDARD_FACULTIES = [
   'คณะวิศวกรรมศาสตร์และเทคโนโลยีอุตสาหกรรม',
   'คณะวิทยาศาสตร์และเทคโนโลยีสุขภาพ',

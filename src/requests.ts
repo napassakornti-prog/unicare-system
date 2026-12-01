@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getSupabase } from './supabase';
 
-export type ReqType = 'bed' | 'medicine' | 'allergy' | 'emergency';
+export type ReqType = 'bed' | 'medicine' | 'allergy' | 'emergency' | 'mental';
 
 export interface Req {
   id: string;
@@ -18,6 +18,8 @@ export interface Req {
 
 export const REQ_STATUS = {
   PENDING: 'รอดำเนินการ',
+  RECEIVED: 'รับเรื่องแล้ว',
+  SCHEDULED: 'นัดหมายแล้ว',
   APPROVED: 'อนุมัติ',
   REJECTED: 'ปฏิเสธ',
   ACK: 'รับทราบ',

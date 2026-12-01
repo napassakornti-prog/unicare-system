@@ -2,28 +2,42 @@ import React, { useMemo, useState } from 'react';
 import {
   BedDouble, Pill, ShieldAlert, Siren, Clock, CheckCircle2, Plus, Minus,
   Search, AlertTriangle, Send, Trash2, Activity, XCircle, Wifi,
-  Phone, MapPin, ClipboardList, Building2,
+  Phone, MapPin, ClipboardList, Building2, HeartHandshake, Copy, Calendar, PhoneCall, Lock,
 } from 'lucide-react';
 import { checkDrugAllergy, DRUG_FAMILY_OPTIONS } from '../ai';
 import { Req, REQ_STATUS } from '../requests';
 import { AuthUser, getRoleLabel } from '../auth';
+import { CLINIC_PHONE, EMERGENCY_HOTLINE, SERVICE_TIME_SLOTS, STANDARD_FACULTIES } from '../data';
 
 const SEVERITIES = ['รุนแรงมาก (Anaphylaxis Risk)', 'ปานกลาง (มีผื่นลมพิษ)', 'เล็กน้อย (คลื่นไส้ มึนหัว)'];
 
 const TABS = [
   { id: 'bed', label: 'จองเตียงพักฟื้น', icon: BedDouble },
-  { id: 'medicine', label: 'ขอยาตามอาการ', icon: Pill },
+  { id: 'medicine', label: 'ขอยา / เบิกยา', icon: Pill },
+  { id: 'mental', label: 'สุขภาวะจิต', icon: HeartHandshake },
   { id: 'allergy', label: 'แจ้งประวัติแพ้ยา', icon: ShieldAlert },
   { id: 'history', label: 'ติดตามคำขอของฉัน', icon: ClipboardList },
 ];
 
-const typeLabel: Record<string, string> = { bed: 'จองเตียงพักฟื้น', medicine: 'ขอยา', allergy: 'แจ้งประวัติแพ้ยา', emergency: 'เรียกฉุกเฉิน' };
-const typeIcon: Record<string, any> = { bed: BedDouble, medicine: Pill, allergy: ShieldAlert, emergency: Siren };
+const typeLabel: Record<string, string> = {
+  bed: 'จองเตียงพักฟื้น',
+  medicine: 'ขอยา / เบิกยา',
+  allergy: 'แจ้งประวัติแพ้ยา',
+  emergency: 'เรียกฉุกเฉิน',
+  mental: 'บริการสุขภาวะจิต',
+};
+const typeIcon: Record<string, any> = {
+  bed: BedDouble,
+  medicine: Pill,
+  allergy: ShieldAlert,
+  emergency: Siren,
+  mental: HeartHandshake,
+};
 
 const chip = (s: string) => {
   if (s === REQ_STATUS.APPROVED || s === REQ_STATUS.DONE) return 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20';
   if (s === REQ_STATUS.REJECTED) return 'bg-rose-500/10 text-rose-600 border-rose-500/20';
-  if (s === REQ_STATUS.ACK) return 'bg-sky-500/10 text-sky-600 border-sky-500/20';
+  if (s === REQ_STATUS.ACK || s === REQ_STATUS.RECEIVED || s === REQ_STATUS.SCHEDULED) return 'bg-sky-500/10 text-sky-600 border-sky-500/20';
   return 'bg-amber-500/10 text-amber-600 border-amber-500/20';
 };
 
@@ -32,6 +46,7 @@ const stepsFor = (r: Req): string[] => {
   if (r.type === 'bed') return ['ส่งคำขอ', 'เจ้าหน้าที่พิจารณา', 'จัดเตียงให้แล้ว', 'เสร็จสิ้น'];
   if (r.type === 'medicine') return ['ส่งคำขอ', 'เจ้าหน้าที่ตรวจสอบ', 'อนุมัติ พร้อมรับยา', 'รับยาแล้ว'];
   if (r.type === 'allergy') return ['ส่งข้อมูล', 'รอเจ้าหน้าที่ยืนยัน', 'ยืนยันแล้ว'];
+  if (r.type === 'mental') return ['ส่งคำขอ', 'รับเรื่องแล้ว', 'นัดหมายแล้ว', 'เสร็จสิ้น'];
   return ['ส่งสัญญาณ', 'เจ้าหน้าที่รับทราบ', 'ดูแลเสร็จสิ้น'];
 };
 
@@ -40,6 +55,11 @@ const currentStep = (r: Req): number => {
   if (r.status === REQ_STATUS.DONE) return n - 1;
   if (r.type === 'allergy') return r.status === REQ_STATUS.APPROVED ? n - 1 : 1;
   if (r.type === 'emergency') return r.status === REQ_STATUS.ACK ? 1 : 0;
+  if (r.type === 'mental') {
+    if (r.status === REQ_STATUS.SCHEDULED) return 2;
+    if (r.status === REQ_STATUS.RECEIVED) return 1;
+    return 0;
+  }
   if (r.status === REQ_STATUS.APPROVED) return 2;
   return 1;
 };
@@ -51,10 +71,19 @@ function RequestCard({ r, theme }: { r: Req; theme: any; key?: string }) {
   const cur = currentStep(r);
   const rejected = r.status === REQ_STATUS.REJECTED;
   let detail = '';
-  if (r.type === 'bed') detail = `${p.symptom || '-'}${p.bedName ? ` • ${p.bedName}` : p.preferredBedName ? ` • ต้องการ ${p.preferredBedName}` : ''}`;
-  if (r.type === 'medicine') detail = (p.items || []).map((i: any) => `${i.name} x${i.qty}`).join(', ');
+  if (r.type === 'bed') {
+    const slotText = [p.bookingDate, p.timeSlot].filter(Boolean).join(' • ');
+    detail = `${p.symptom || '-'}${slotText ? ` (${slotText})` : ''}${p.bedName ? ` • ${p.bedName}` : p.preferredBedName ? ` • ต้องการ ${p.preferredBedName}` : ''}`;
+  }
+  if (r.type === 'medicine') {
+    const scopeText = p.requestMode === 'department' ? `[เบิกหน่วยงาน: ${p.departmentName || '-'}] ` : '';
+    detail = scopeText + (p.items || []).map((i: any) => `${i.name} x${i.qty}`).join(', ');
+  }
   if (r.type === 'allergy') detail = `${p.drugName} • ${p.reaction || '-'}`;
   if (r.type === 'emergency') detail = p.message || 'เรียกความช่วยเหลือฉุกเฉิน';
+  if (r.type === 'mental') {
+    detail = `${p.channel || '-'}${p.bookingDate ? ` • ${p.bookingDate}` : ''}${p.timeSlot ? ` (${p.timeSlot})` : ''}${p.topic ? ` • ${p.topic}` : ''}`;
+  }
 
   return (
     <div className={`p-4 rounded-2xl border ${theme.cardInner}`}>
@@ -100,20 +129,22 @@ function RequestCard({ r, theme }: { r: Req; theme: any; key?: string }) {
 const zoneOf = (name: string) => (name.includes('หญิง') ? 'โซนหญิง' : name.includes('ชาย') ? 'โซนชาย' : name.includes('สำรอง') ? 'เตียงสำรองฉุกเฉิน' : 'ห้องพักฟื้นทั่วไป');
 
 export default function StudentPortal({
-  user, theme, beds, medicines, myRequests, onCreate, addToast,
+  user, theme, beds, medicines, myRequests, bookedBedSlots = [], onCreate, addToast,
 }: {
   user: AuthUser;
   theme: any;
   beds: any[];
   medicines: any[];
   myRequests: Req[];
+  bookedBedSlots?: { bedId: string; bookingDate: string; timeSlot: string }[];
   onCreate: (type: Req['type'], payload: any) => Promise<void>;
   addToast: Function;
 }) {
   const [tab, setTab] = useState('bed');
-  const [historyFilter, setHistoryFilter] = useState<'all' | 'bed' | 'medicine' | 'allergy' | 'emergency'>('all');
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'bed' | 'medicine' | 'mental' | 'allergy' | 'emergency'>('all');
 
   const now = new Date();
+  const todayIso = now.toLocaleDateString('en-CA');
   const dayOfWeek = now.getDay();
   const minsOfDay = now.getHours() * 60 + now.getMinutes();
   const isClinicOpen = dayOfWeek >= 1 && dayOfWeek <= 5 && minsOfDay >= 8 * 60 + 30 && minsOfDay <= 16 * 60 + 30;
@@ -135,34 +166,68 @@ export default function StudentPortal({
   // ฟอร์มจองเตียง
   const [bedSymptom, setBedSymptom] = useState('');
   const [preferredBed, setPreferredBed] = useState('');
+  const [bedDate, setBedDate] = useState(todayIso);
+  const [bedTimeSlot, setBedTimeSlot] = useState<string>(SERVICE_TIME_SLOTS[0]);
+  const [submittingBed, setSubmittingBed] = useState(false);
   const hasOpenBedReq = myRequests.some(r => r.type === 'bed' && (r.status === REQ_STATUS.PENDING || r.status === REQ_STATUS.APPROVED));
+  const isSlotDuplicate = Boolean(
+    preferredBed &&
+    bedDate &&
+    bedTimeSlot &&
+    bookedBedSlots.some(s => s.bedId === preferredBed && s.bookingDate === bedDate && s.timeSlot === bedTimeSlot)
+  );
 
-  // ฟอร์มขอยา
+  // ฟอร์มขอยา / เบิกยาหน่วยงาน
+  const [medRequestMode, setMedRequestMode] = useState<'personal' | 'department'>('personal');
+  const [medDepartment, setMedDepartment] = useState<string>(STANDARD_FACULTIES[0]);
   const [medSearch, setMedSearch] = useState('');
   const [cart, setCart] = useState<{ id: string; name: string; en: string; unit: string; qty: number }[]>([]);
   const [medSymptom, setMedSymptom] = useState('');
+  const [submittingMed, setSubmittingMed] = useState(false);
+  const maxMedQty = medRequestMode === 'department' ? 50 : 10;
   const filteredMeds = useMemo(() => {
     const q = medSearch.trim().toLowerCase();
     return medicines
-      .filter(m => m.category !== 'เวชภัณฑ์/อุปกรณ์')
+      .filter(m => medRequestMode === 'department' || m.category !== 'เวชภัณฑ์/อุปกรณ์')
       .filter(m => !q || m.name.toLowerCase().includes(q) || (m.en || '').toLowerCase().includes(q));
-  }, [medicines, medSearch]);
+  }, [medicines, medSearch, medRequestMode]);
 
   const addToCart = (m: any) => {
-    const warn = checkDrugAllergy(m.name + ' ' + (m.en || ''), myAllergies);
-    if (warn) {
-      addToast('ไม่สามารถขอยานี้ได้', `คุณแจ้งประวัติแพ้ไว้: ${warn.message}`, 'error');
-      return;
+    if (medRequestMode === 'personal') {
+      const warn = checkDrugAllergy(m.name + ' ' + (m.en || ''), myAllergies);
+      if (warn) {
+        addToast('ไม่สามารถขอยานี้ได้', `คุณแจ้งประวัติแพ้ไว้: ${warn.message}`, 'error');
+        return;
+      }
     }
     setCart(prev => {
       const ex = prev.find(i => i.id === m.id);
-      if (ex) return prev.map(i => i.id === m.id ? { ...i, qty: Math.min(i.qty + 1, 10) } : i);
+      if (ex) {
+        const cap = Math.min(maxMedQty, m.stock || maxMedQty);
+        return prev.map(i => i.id === m.id ? { ...i, qty: Math.min(i.qty + 1, cap) } : i);
+      }
       return [...prev, { id: m.id, name: m.name, en: m.en || '', unit: m.unit, qty: 1 }];
     });
   };
 
+  // ฟอร์มบริการสุขภาวะจิต
+  const [mentalChannel, setMentalChannel] = useState<'โทรศัพท์' | 'Walk-in (เข้ารับบริการที่ห้องพยาบาล)'>('โทรศัพท์');
+  const [mentalDate, setMentalDate] = useState(todayIso);
+  const [mentalTimeSlot, setMentalTimeSlot] = useState<string>(SERVICE_TIME_SLOTS[0]);
+  const [mentalTopic, setMentalTopic] = useState('');
+  const [submittingMental, setSubmittingMental] = useState(false);
+
   // ฟอร์มแพ้ยา
   const [form, setForm] = useState({ drugName: '', drugFamily: DRUG_FAMILY_OPTIONS[0], reaction: '', severity: SEVERITIES[0] });
+
+  const copyClinicPhone = async () => {
+    try {
+      await navigator.clipboard.writeText(CLINIC_PHONE);
+      addToast('คัดลอกเบอร์โทรแล้ว', `คัดลอกหมายเลข ${CLINIC_PHONE} เรียบร้อย`);
+    } catch {
+      addToast('เบอร์โทรห้องพยาบาล', CLINIC_PHONE, 'info');
+    }
+  };
 
   const sendEmergency = async () => {
     if (!window.confirm('ต้องการเรียกเจ้าหน้าที่มาดูแลทันทีหรือไม่?')) return;
@@ -305,53 +370,76 @@ export default function StudentPortal({
             </div>
           </div>
 
-          <a
-            href="tel:043712345"
-            className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-teal-500/10 hover:bg-teal-500/15 border border-teal-500/25 flex items-center justify-between gap-2 transition-all"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="p-2 rounded-xl bg-teal-600 text-white shrink-0"><Phone size={14} /></span>
-              <div className="min-w-0">
-                <p className="text-[10px] font-semibold text-teal-700 dark:text-teal-300">สายด่วนห้องพยาบาล</p>
-                <p className={`text-xs font-black font-mono truncate ${theme.heading}`}>043-712-345 ต่อ 1204</p>
+          <div className="p-3.5 rounded-2xl bg-teal-500/10 border border-teal-500/25 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="p-2 rounded-xl bg-teal-600 text-white shrink-0"><Phone size={15} /></span>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-semibold text-teal-700 dark:text-teal-300">ช่องทางติดต่อห้องพยาบาล</p>
+                  <p className={`text-sm font-black font-mono tracking-wide truncate ${theme.heading}`}>{CLINIC_PHONE}</p>
+                </div>
               </div>
             </div>
-            <span className="px-2.5 py-1 rounded-lg bg-teal-600 text-white text-[10px] font-bold shrink-0">โทรติดต่อ</span>
-          </a>
+            <div className="grid grid-cols-2 gap-2">
+              <a
+                href={`tel:${CLINIC_PHONE}`}
+                className="min-h-[40px] px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all"
+              >
+                <PhoneCall size={14} /> โทรออกทันที
+              </a>
+              <button
+                type="button"
+                onClick={copyClinicPhone}
+                className={`min-h-[40px] px-3 py-2 rounded-xl border border-teal-500/30 text-teal-700 dark:text-teal-300 hover:bg-teal-500/10 text-xs font-bold flex items-center justify-center gap-1.5 transition-all`}
+              >
+                <Copy size={14} /> คัดลอกเบอร์
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* ===== แถบแจ้งเตือนฉุกเฉินเมื่ออยู่บนเตียง (กะทัดรัด ไม่ดันจอ) ===== */}
-      {activeBed && (
-        <div className="p-4 rounded-2xl border-2 border-rose-500/40 bg-rose-500/5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex items-center gap-3 text-center sm:text-left min-w-0">
-            <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-rose-600 text-white items-center justify-center shrink-0 shadow-md shadow-rose-600/30">
-              <Siren size={22} />
-            </div>
-            <div className="min-w-0">
-              <p className="font-black text-sm text-rose-600 dark:text-rose-400">
-                คุณกำลังพักที่ {activeBed.payload?.bedName || 'เตียงพยาบาล'}
-              </p>
-              <p className={`text-xs mt-0.5 ${theme.subText}`}>
-                หากอาการแย่ลง เจ็บหน้าอก หายใจลำบาก หรือต้องการความช่วยเหลือ กดปุ่มเรียกเจ้าหน้าที่ได้ทันที
-              </p>
-              {latestEmergency && (
-                <p className="text-xs mt-1 font-bold text-sky-600 dark:text-sky-400">
-                  {latestEmergency.status === REQ_STATUS.ACK ? 'เจ้าหน้าที่รับทราบแล้ว กำลังไปดูแลคุณ' : 'ส่งสัญญาณแล้ว รอเจ้าหน้าที่ตอบรับ...'}
-                </p>
-              )}
-            </div>
+      {/* ===== ช่องทางแจ้งเหตุฉุกเฉิน (UniCare + สายด่วน 1669) ===== */}
+      <div className="p-4 sm:p-5 rounded-3xl border border-rose-500/30 bg-gradient-to-r from-rose-500/10 via-rose-500/5 to-transparent flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-11 h-11 rounded-2xl bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-rose-600/25">
+            <Siren size={22} />
           </div>
+          <div className="min-w-0 space-y-1">
+            <p className="font-black text-sm text-rose-600 dark:text-rose-400">
+              {activeBed
+                ? `คุณกำลังพักที่ ${activeBed.payload?.bedName || 'เตียงพยาบาล'} • ช่องทางแจ้งเหตุฉุกเฉิน`
+                : 'ช่องทางแจ้งเหตุฉุกเฉิน'}
+            </p>
+            <p className={`text-xs leading-relaxed ${theme.subText}`}>
+              หากมีเหตุฉุกเฉินร้ายแรง หมดสติ เจ็บหน้าอกรุนแรง หรืออุบัติเหตุหนัก <strong className="text-rose-600 dark:text-rose-400">ให้โทร {EMERGENCY_HOTLINE} ทันที</strong> ไม่ต้องรอการตอบกลับจากระบบ
+            </p>
+            {latestEmergency && (
+              <p className="text-xs font-bold text-sky-600 dark:text-sky-400">
+                {latestEmergency.status === REQ_STATUS.ACK ? 'เจ้าหน้าที่ห้องพยาบาลรับทราบแล้ว กำลังไปดูแลคุณ' : 'ส่งสัญญาณแจ้งห้องพยาบาลแล้ว รอเจ้าหน้าที่ตอบรับ...'}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 shrink-0 w-full lg:w-auto">
           <button
+            type="button"
             onClick={sendEmergency}
             disabled={!!latestEmergency}
-            className="w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-sm shadow-lg shadow-rose-600/30 flex items-center justify-center gap-2 active:scale-95 transition-all shrink-0 animate-pulse disabled:animate-none disabled:opacity-60"
+            className="min-h-[48px] px-5 py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-amber-600/20 flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-60"
           >
-            <Siren size={20} />
-            <span>{latestEmergency ? 'ส่งสัญญาณแล้ว' : 'กดเรียกพยาบาลฉุกเฉิน'}</span>
+            <Siren size={18} />
+            <span>{latestEmergency ? 'แจ้งห้องพยาบาลแล้ว' : 'แจ้งเหตุฉุกเฉินห้องพยาบาล'}</span>
           </button>
+          <a
+            href={`tel:${EMERGENCY_HOTLINE}`}
+            className="min-h-[48px] px-5 py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs sm:text-sm shadow-lg shadow-rose-600/30 flex items-center justify-center gap-2 active:scale-95 transition-all"
+          >
+            <PhoneCall size={18} />
+            <span>โทรฉุกเฉิน {EMERGENCY_HOTLINE}</span>
+          </a>
         </div>
-      )}
+      </div>
 
       {/* ===== แถบเมนูบริการออนไลน์ (4 แท็บชัดเจน ตัดปุ่มซ้ำซ้อนออก) ===== */}
       <div className={`p-1.5 rounded-2xl border flex gap-1.5 overflow-x-auto ${theme.card}`}>
@@ -391,6 +479,37 @@ export default function StudentPortal({
                 <p className={`text-xs mt-1 ${theme.subText}`}>ส่งคำขอไปยังเจ้าหน้าที่ เมื่ออนุมัติแล้วจะแสดงเตียงที่จัดให้และปุ่มเรียกฉุกเฉิน</p>
               </div>
               <div className="space-y-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold flex items-center gap-1.5">
+                      <Calendar size={13} className="text-teal-600" /> วันที่ต้องการจอง *
+                    </label>
+                    <input
+                      type="date"
+                      min={todayIso}
+                      value={bedDate}
+                      onChange={e => setBedDate(e.target.value)}
+                      className={`mt-1.5 ${inputCls}`}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold flex items-center gap-1.5">
+                      <Clock size={13} className="text-teal-600" /> ช่วงเวลาที่เข้ารับบริการ *
+                    </label>
+                    <select
+                      value={bedTimeSlot}
+                      onChange={e => setBedTimeSlot(e.target.value)}
+                      className={`mt-1.5 ${inputCls}`}
+                    >
+                      {SERVICE_TIME_SLOTS.map(slot => (
+                        <option key={slot} value={slot}>{slot}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                {bedDate && bedDate < todayIso && (
+                  <p className="text-xs text-rose-600 font-semibold">ไม่สามารถจองวันที่ผ่านมาแล้วได้ กรุณาเลือกวันปัจจุบันหรือวันล่วงหน้า</p>
+                )}
                 <div>
                   <label className="text-xs font-semibold">อาการ / เหตุผลที่ต้องการพัก *</label>
                   <textarea value={bedSymptom} onChange={e => setBedSymptom(e.target.value)} rows={3}
@@ -403,18 +522,38 @@ export default function StudentPortal({
                     {freeBeds.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
                 </div>
+                {isSlotDuplicate && (
+                  <p className="text-xs text-rose-600 font-semibold">เตียงที่เลือกถูกจองในช่วงวันและเวลานี้แล้ว กรุณาเลือกเตียงอื่นหรือช่วงเวลาอื่น</p>
+                )}
                 {hasOpenBedReq && <p className="text-xs text-amber-600 dark:text-amber-400 font-semibold">คุณมีคำขอจองเตียงที่ยังไม่เสร็จสิ้น ไม่สามารถส่งซ้ำได้</p>}
                 <button
-                  disabled={hasOpenBedReq || !bedSymptom.trim()}
+                  disabled={submittingBed || hasOpenBedReq || !bedSymptom.trim() || !bedDate || bedDate < todayIso || !bedTimeSlot || isSlotDuplicate}
                   onClick={async () => {
-                    const pb = beds.find(b => b.id === preferredBed);
-                    await onCreate('bed', { symptom: bedSymptom.trim(), preferredBedId: pb?.id || null, preferredBedName: pb?.name || null });
-                    setBedSymptom(''); setPreferredBed('');
-                    addToast('ส่งคำขอจองเตียงแล้ว', 'รอเจ้าหน้าที่พิจารณาอนุมัติ');
+                    if (bedDate < todayIso) {
+                      addToast('วันที่ไม่ถูกต้อง', 'ไม่อนุญาตให้จองวันที่ผ่านมาแล้ว', 'error');
+                      return;
+                    }
+                    setSubmittingBed(true);
+                    try {
+                      const pb = beds.find(b => b.id === preferredBed);
+                      await onCreate('bed', {
+                        symptom: bedSymptom.trim(),
+                        bookingDate: bedDate,
+                        timeSlot: bedTimeSlot,
+                        preferredBedId: pb?.id || null,
+                        preferredBedName: pb?.name || null,
+                      });
+                      setBedSymptom('');
+                      setPreferredBed('');
+                      setBedDate(todayIso);
+                      addToast('ส่งคำขอจองเตียงแล้ว', `ช่วงเวลา ${bedTimeSlot} รอเจ้าหน้าที่พิจารณาอนุมัติ`);
+                    } finally {
+                      setSubmittingBed(false);
+                    }
                   }}
                   className={primaryBtn}
                 >
-                  <Send size={15} /> ส่งคำขอจองเตียง
+                  <Send size={15} /> {submittingBed ? 'กำลังส่งคำขอ...' : 'ส่งคำขอจองเตียง'}
                 </button>
               </div>
             </div>
@@ -453,25 +592,78 @@ export default function StudentPortal({
         </div>
       )}
 
-      {/* ---------- แท็บ 2: ขอยาตามอาการ ---------- */}
+      {/* ---------- แท็บ 2: ขอยาตามอาการ / เบิกยาหน่วยงาน ---------- */}
       {tab === 'medicine' && (
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">
-          <div className={`lg:col-span-3 p-5 sm:p-6 rounded-3xl border space-y-3 ${theme.card}`}>
-            <h3 className={`font-bold text-base ${theme.heading}`}>เลือกยาที่ต้องการขอ</h3>
+          <div className={`lg:col-span-3 p-5 sm:p-6 rounded-3xl border space-y-4 ${theme.card}`}>
+            <div className="space-y-2.5">
+              <h3 className={`font-bold text-base ${theme.heading}`}>เลือกประเภทการขอรับยา / เบิกยา</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => { setMedRequestMode('personal'); setCart([]); }}
+                  className={`p-3 rounded-2xl border text-left text-xs transition-all ${
+                    medRequestMode === 'personal'
+                      ? 'bg-teal-600 text-white border-teal-600 shadow-md shadow-teal-600/20'
+                      : `${theme.cardInner} hover:border-teal-500/40`
+                  }`}
+                >
+                  <p className="font-bold">1. ขอรับยาในนามส่วนตัว</p>
+                  <p className={`text-[11px] mt-0.5 ${medRequestMode === 'personal' ? 'text-teal-100' : theme.subText}`}>
+                    ตรวจประวัติแพ้ยาอัตโนมัติสำหรับผู้ขอรับยาเอง
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMedRequestMode('department'); setCart([]); }}
+                  className={`p-3 rounded-2xl border text-left text-xs transition-all ${
+                    medRequestMode === 'department'
+                      ? 'bg-teal-600 text-white border-teal-600 shadow-md shadow-teal-600/20'
+                      : `${theme.cardInner} hover:border-teal-500/40`
+                  }`}
+                >
+                  <p className="font-bold">2. ขอเบิกยาในนามคณะ/หน่วยงาน</p>
+                  <p className={`text-[11px] mt-0.5 ${medRequestMode === 'department' ? 'text-teal-100' : theme.subText}`}>
+                    สำหรับชุดปฐมพยาบาล กิจกรรม หรือห้องพยาบาลประจำคณะ
+                  </p>
+                </button>
+              </div>
+              {medRequestMode === 'department' && (
+                <div>
+                  <label className="text-xs font-semibold flex items-center gap-1.5">
+                    <Building2 size={13} className="text-teal-600" /> เลือกคณะ / หน่วยงาน *
+                  </label>
+                  <select
+                    value={medDepartment}
+                    onChange={e => setMedDepartment(e.target.value)}
+                    className={`mt-1.5 ${inputCls}`}
+                  >
+                    {STANDARD_FACULTIES.map(fac => (
+                      <option key={fac} value={fac}>{fac}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
             <div className="relative">
               <Search size={15} className={`absolute left-3.5 top-1/2 -translate-y-1/2 ${theme.subText}`} />
               <input value={medSearch} onChange={e => setMedSearch(e.target.value)} placeholder="ค้นหาชื่อยา (ไทย / อังกฤษ)"
                 className={`${inputCls} !pl-10`} />
             </div>
             <div className="max-h-[26rem] overflow-y-auto space-y-2 pr-1">
-              {filteredMeds.map(m => {
+              {filteredMeds.length === 0 ? (
+                <p className={`text-xs text-center py-8 ${theme.subText}`}>ไม่พบรายการยาที่ค้นหา</p>
+              ) : filteredMeds.map(m => {
                 const out = m.stock <= 0;
-                const warn = checkDrugAllergy(m.name + ' ' + (m.en || ''), myAllergies);
+                const warn = medRequestMode === 'personal' ? checkDrugAllergy(m.name + ' ' + (m.en || ''), myAllergies) : null;
                 return (
                   <div key={m.id} className={`p-3 rounded-2xl border text-xs flex items-center justify-between gap-3 ${theme.cardInner}`}>
                     <div className="min-w-0">
                       <p className="font-semibold">{m.name}</p>
-                      {m.en && <p className={`text-[10px] ${theme.subText}`}>({m.en})</p>}
+                      <p className={`text-[10px] ${theme.subText}`}>
+                        {m.en ? `(${m.en}) • ` : ''}คงเหลือ {m.stock} {m.unit}
+                      </p>
                       {warn && <p className="text-[10px] text-rose-600 font-bold flex items-center gap-1 mt-0.5"><AlertTriangle size={10} /> คุณแจ้งแพ้ยากลุ่มนี้</p>}
                     </div>
                     <button
@@ -489,34 +681,69 @@ export default function StudentPortal({
 
           <div className="lg:col-span-2 space-y-5">
             <div className={`p-5 sm:p-6 rounded-3xl border space-y-3 ${theme.card}`}>
-              <h4 className={`text-sm font-bold ${theme.heading}`}>รายการที่ขอ ({cart.length})</h4>
+              <div className="flex items-center justify-between gap-2">
+                <h4 className={`text-sm font-bold ${theme.heading}`}>รายการที่ขอ ({cart.length})</h4>
+                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                  medRequestMode === 'department'
+                    ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400'
+                    : 'bg-teal-500/10 text-teal-600 dark:text-teal-400'
+                }`}>
+                  {medRequestMode === 'department' ? 'เบิกหน่วยงาน' : 'ส่วนตัว'}
+                </span>
+              </div>
+              {medRequestMode === 'department' && (
+                <p className={`text-[11px] font-medium ${theme.subText}`}>หน่วยงาน: <strong className={theme.heading}>{medDepartment}</strong></p>
+              )}
               {cart.length === 0 && <p className={`text-xs ${theme.subText}`}>ยังไม่ได้เลือกยา</p>}
-              {cart.map(i => (
-                <div key={i.id} className={`p-3 rounded-2xl border text-xs ${theme.cardInner}`}>
-                  <div className="flex justify-between items-center gap-2">
-                    <span className="font-semibold">{i.name}</span>
-                    <button onClick={() => setCart(cart.filter(c => c.id !== i.id))} className="p-2 text-rose-500 hover:bg-rose-500/10 rounded-lg"><Trash2 size={15} /></button>
+              {cart.map(i => {
+                const medObj = medicines.find(m => m.id === i.id);
+                const cap = Math.min(maxMedQty, medObj?.stock ?? maxMedQty);
+                return (
+                  <div key={i.id} className={`p-3 rounded-2xl border text-xs ${theme.cardInner}`}>
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="font-semibold">{i.name}</span>
+                      <button onClick={() => setCart(cart.filter(c => c.id !== i.id))} className="p-2 text-rose-500 hover:bg-rose-500/10 rounded-lg"><Trash2 size={15} /></button>
+                    </div>
+                    <div className="flex items-center gap-2 mt-2">
+                      <button onClick={() => setCart(cart.map(c => c.id === i.id ? { ...c, qty: Math.max(1, c.qty - 1) } : c))} className="w-9 h-9 rounded-lg border flex items-center justify-center hover:bg-slate-500/10"><Minus size={14} /></button>
+                      <span className="font-bold w-8 text-center">{i.qty}</span>
+                      <button onClick={() => setCart(cart.map(c => c.id === i.id ? { ...c, qty: Math.min(cap, c.qty + 1) } : c))} className="w-9 h-9 rounded-lg border flex items-center justify-center hover:bg-slate-500/10"><Plus size={14} /></button>
+                      <span className={theme.subText}>{i.unit}</span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 mt-2">
-                    <button onClick={() => setCart(cart.map(c => c.id === i.id ? { ...c, qty: Math.max(1, c.qty - 1) } : c))} className="w-9 h-9 rounded-lg border flex items-center justify-center hover:bg-slate-500/10"><Minus size={14} /></button>
-                    <span className="font-bold w-6 text-center">{i.qty}</span>
-                    <button onClick={() => setCart(cart.map(c => c.id === i.id ? { ...c, qty: Math.min(10, c.qty + 1) } : c))} className="w-9 h-9 rounded-lg border flex items-center justify-center hover:bg-slate-500/10"><Plus size={14} /></button>
-                    <span className={theme.subText}>{i.unit}</span>
-                  </div>
-                </div>
-              ))}
-              <textarea value={medSymptom} onChange={e => setMedSymptom(e.target.value)} rows={2}
-                placeholder="อาการที่ต้องการใช้ยา *" className={inputCls} />
+                );
+              })}
+              <textarea
+                value={medSymptom}
+                onChange={e => setMedSymptom(e.target.value)}
+                rows={2}
+                placeholder={medRequestMode === 'department' ? 'วัตถุประสงค์ / กิจกรรมที่เบิกยา *' : 'อาการที่ต้องการใช้ยา *'}
+                className={inputCls}
+              />
               <button
-                disabled={cart.length === 0 || !medSymptom.trim()}
+                disabled={submittingMed || cart.length === 0 || !medSymptom.trim() || (medRequestMode === 'department' && !medDepartment)}
                 onClick={async () => {
-                  await onCreate('medicine', { items: cart.map(({ id, name, en, unit, qty }) => ({ id, name, en, unit, qty })), symptom: medSymptom.trim() });
-                  setCart([]); setMedSymptom('');
-                  addToast('ส่งคำขอยาแล้ว', 'รอเจ้าหน้าที่ตรวจสอบและอนุมัติ');
+                  setSubmittingMed(true);
+                  try {
+                    await onCreate('medicine', {
+                      requestMode: medRequestMode,
+                      departmentName: medRequestMode === 'department' ? medDepartment : null,
+                      items: cart.map(({ id, name, en, unit, qty }) => ({ id, name, en, unit, qty })),
+                      symptom: medSymptom.trim(),
+                    });
+                    setCart([]);
+                    setMedSymptom('');
+                    addToast(
+                      medRequestMode === 'department' ? 'ส่งคำขอเบิกยาหน่วยงานแล้ว' : 'ส่งคำขอยาแล้ว',
+                      'รอเจ้าหน้าที่ตรวจสอบและอนุมัติ'
+                    );
+                  } finally {
+                    setSubmittingMed(false);
+                  }
                 }}
                 className={primaryBtn}
               >
-                <Send size={15} /> ส่งคำขอยา
+                <Send size={15} /> {submittingMed ? 'กำลังส่งคำขอ...' : medRequestMode === 'department' ? 'ส่งคำขอเบิกยาหน่วยงาน' : 'ส่งคำขอยา'}
               </button>
             </div>
             <div className={`p-5 rounded-3xl border ${theme.card}`}>
@@ -524,6 +751,142 @@ export default function StudentPortal({
               <div className="space-y-3 max-h-80 overflow-y-auto">
                 {myRequests.filter(r => r.type === 'medicine').length === 0 && <p className={`text-xs text-center py-4 ${theme.subText}`}>ยังไม่มีคำขอ</p>}
                 {myRequests.filter(r => r.type === 'medicine').map(r => <RequestCard key={r.id} r={r} theme={theme} />)}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ---------- แท็บ 3: บริการด้านสุขภาวะจิต ---------- */}
+      {tab === 'mental' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-7 space-y-5">
+            <div className={`p-5 sm:p-6 rounded-3xl border space-y-4 ${theme.card}`}>
+              <div className="flex items-start gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+                <div className="p-3 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 shrink-0">
+                  <HeartHandshake size={22} />
+                </div>
+                <div>
+                  <h3 className={`font-bold text-base ${theme.heading}`}>ขอรับบริการด้านสุขภาวะจิต</h3>
+                  <p className={`text-xs mt-0.5 ${theme.subText}`}>
+                    นัดหมายพูดคุยหรือปรึกษาผู้เชี่ยวชาญ/เจ้าหน้าที่ห้องพยาบาล เลือกได้ทั้งทางโทรศัพท์และ Walk-in
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-start gap-2.5 text-xs">
+                <Lock size={15} className="text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                <p className={theme.subText}>
+                  <strong className={theme.heading}>การรักษาความลับ:</strong> ข้อมูลคำขอสุขภาวะจิตจะถูกจำกัดสิทธิ์การเข้าถึงเฉพาะเจ้าหน้าที่ห้องพยาบาลที่ได้รับมอบหมายเท่านั้น
+                </p>
+              </div>
+
+              <div className="space-y-3.5">
+                <div>
+                  <label className="text-xs font-semibold">ช่องทางรับบริการ *</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-1.5">
+                    {(['โทรศัพท์', 'Walk-in (เข้ารับบริการที่ห้องพยาบาล)'] as const).map(ch => (
+                      <button
+                        key={ch}
+                        type="button"
+                        onClick={() => setMentalChannel(ch)}
+                        className={`p-3 rounded-2xl border text-left text-xs font-bold transition-all ${
+                          mentalChannel === ch
+                            ? 'bg-teal-600 text-white border-teal-600 shadow-md shadow-teal-600/20'
+                            : `${theme.cardInner} hover:border-teal-500/40`
+                        }`}
+                      >
+                        {ch}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold flex items-center gap-1.5">
+                      <Calendar size={13} className="text-teal-600" /> วันที่สะดวก *
+                    </label>
+                    <input
+                      type="date"
+                      min={todayIso}
+                      value={mentalDate}
+                      onChange={e => setMentalDate(e.target.value)}
+                      className={`mt-1.5 ${inputCls}`}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold flex items-center gap-1.5">
+                      <Clock size={13} className="text-teal-600" /> ห้วงเวลาที่สะดวก *
+                    </label>
+                    <select
+                      value={mentalTimeSlot}
+                      onChange={e => setMentalTimeSlot(e.target.value)}
+                      className={`mt-1.5 ${inputCls}`}
+                    >
+                      {SERVICE_TIME_SLOTS.map(slot => (
+                        <option key={slot} value={slot}>{slot}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                {mentalDate && mentalDate < todayIso && (
+                  <p className="text-xs text-rose-600 font-semibold">ไม่สามารถเลือกวันที่ผ่านมาแล้วได้</p>
+                )}
+
+                <div>
+                  <label className="text-xs font-semibold">
+                    หัวข้อหรือรายละเอียดที่ต้องการปรึกษา <span className={`font-normal ${theme.subText}`}>(ไม่บังคับ ไม่จำเป็นต้องเปิดเผยข้อมูลส่วนตัวเกินความจำเป็น)</span>
+                  </label>
+                  <textarea
+                    value={mentalTopic}
+                    onChange={e => setMentalTopic(e.target.value)}
+                    rows={3}
+                    placeholder="เช่น ความเครียดจากการเรียน ปัญหาการนอน หรือระบุเพียง 'ขอปรึกษาเบื้องต้น'"
+                    className={`mt-1.5 ${inputCls}`}
+                  />
+                </div>
+
+                <button
+                  disabled={submittingMental || !mentalDate || mentalDate < todayIso || !mentalTimeSlot}
+                  onClick={async () => {
+                    if (mentalDate < todayIso) {
+                      addToast('วันที่ไม่ถูกต้อง', 'กรุณาเลือกวันปัจจุบันหรือวันล่วงหน้า', 'error');
+                      return;
+                    }
+                    setSubmittingMental(true);
+                    try {
+                      await onCreate('mental', {
+                        channel: mentalChannel,
+                        bookingDate: mentalDate,
+                        timeSlot: mentalTimeSlot,
+                        topic: mentalTopic.trim() || 'ขอรับคำปรึกษาด้านสุขภาวะจิต',
+                      });
+                      setMentalTopic('');
+                      setMentalDate(todayIso);
+                      addToast('ส่งคำขอบริการสุขภาวะจิตแล้ว', 'เจ้าหน้าที่จะรับเรื่องและติดต่อ/นัดหมายตามช่วงเวลาที่ระบุ');
+                    } finally {
+                      setSubmittingMental(false);
+                    }
+                  }}
+                  className={primaryBtn}
+                >
+                  <Send size={15} /> {submittingMental ? 'กำลังส่งคำขอ...' : 'ส่งคำขอรับบริการสุขภาวะจิต'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 space-y-5">
+            <div className={`p-5 rounded-3xl border ${theme.card}`}>
+              <h4 className={`text-sm font-bold mb-3 ${theme.heading}`}>คำขอรับบริการสุขภาวะจิตของฉัน</h4>
+              <div className="space-y-3">
+                {myRequests.filter(r => r.type === 'mental').length === 0 && (
+                  <p className={`text-xs text-center py-8 ${theme.subText}`}>ยังไม่มีคำขอรับบริการ</p>
+                )}
+                {myRequests.filter(r => r.type === 'mental').map(r => (
+                  <RequestCard key={r.id} r={r} theme={theme} />
+                ))}
               </div>
             </div>
           </div>
@@ -613,7 +976,8 @@ export default function StudentPortal({
                 {[
                   { id: 'all' as const, label: 'ทั้งหมด' },
                   { id: 'bed' as const, label: 'จองเตียง' },
-                  { id: 'medicine' as const, label: 'ขอยา' },
+                  { id: 'medicine' as const, label: 'ขอยา / เบิกยา' },
+                  { id: 'mental' as const, label: 'สุขภาวะจิต' },
                   { id: 'allergy' as const, label: 'แพ้ยา' },
                   { id: 'emergency' as const, label: 'ฉุกเฉิน' },
                 ].map(f => (

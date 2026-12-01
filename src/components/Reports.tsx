@@ -1,6 +1,72 @@
-import React from 'react';
-import { BarChart3, Download, Printer, Sparkles, Users, Siren, Building2, Pill } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { BarChart3, Download, Printer, Sparkles, Users, Siren, Building2, Pill, Calendar } from 'lucide-react';
 import { computeStats, answerQuestion } from '../ai';
+
+type ReportPeriod = 'week' | 'month' | 'quarter' | 'year' | 'all';
+
+const PERIOD_OPTIONS: { id: ReportPeriod; label: string }[] = [
+  { id: 'week', label: 'รายสัปดาห์' },
+  { id: 'month', label: 'รายเดือน' },
+  { id: 'quarter', label: 'รายสามเดือน' },
+  { id: 'year', label: 'รายปี' },
+  { id: 'all', label: 'ทั้งหมด' },
+];
+
+function getPeriodRange(period: ReportPeriod, now = new Date()): { start: Date; end: Date; description: string } | null {
+  if (period === 'all') return null;
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const d = now.getDate();
+
+  if (period === 'week') {
+    // สัปดาห์เริ่มวันจันทร์ (Monday = 1, Sunday = 0 -> 6)
+    const dayOffset = (now.getDay() + 6) % 7;
+    const start = new Date(y, m, d - dayOffset, 0, 0, 0, 0);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6, 23, 59, 59, 999);
+    return {
+      start,
+      end,
+      description: `${start.toLocaleDateString('th-TH')} – ${end.toLocaleDateString('th-TH')}`,
+    };
+  }
+
+  if (period === 'month') {
+    const start = new Date(y, m, 1, 0, 0, 0, 0);
+    const end = new Date(y, m + 1, 0, 23, 59, 59, 999);
+    return {
+      start,
+      end,
+      description: start.toLocaleDateString('th-TH', { month: 'long', year: 'numeric' }),
+    };
+  }
+
+  if (period === 'quarter') {
+    const qIndex = Math.floor(m / 3); // 0..3
+    const qStartMonth = qIndex * 3;
+    const start = new Date(y, qStartMonth, 1, 0, 0, 0, 0);
+    const end = new Date(y, qStartMonth + 3, 0, 23, 59, 59, 999);
+    return {
+      start,
+      end,
+      description: `ไตรมาส ${qIndex + 1}/${y + 543} (${start.toLocaleDateString('th-TH', { month: 'short' })}–${end.toLocaleDateString('th-TH', { month: 'short' })})`,
+    };
+  }
+
+  const start = new Date(y, 0, 1, 0, 0, 0, 0);
+  const end = new Date(y, 11, 31, 23, 59, 59, 999);
+  return {
+    start,
+    end,
+    description: `ปี ${y + 543}`,
+  };
+}
+
+function getVisitDate(v: any): Date | null {
+  const raw = v?.createdAt || v?.created_at || v?.date;
+  if (!raw) return null;
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
 
 function BarList({ title, rows, color, theme }: { title: string; rows: [string, number][]; color: string; theme: any }) {
   const max = Math.max(1, ...rows.map(r => r[1]));
@@ -44,42 +110,99 @@ function HourChart({ rows, theme }: { rows: [string, number][]; theme: any }) {
 }
 
 export default function Reports({ data, theme, addToast }: { data: any; theme: any; addToast: Function }) {
-  const { visits, students } = data;
-  const stats = computeStats(visits, students);
+  const { visits = [], students = [] } = data;
+  const [period, setPeriod] = useState<ReportPeriod>('month');
+
+  const range = useMemo(() => getPeriodRange(period), [period]);
+  const legacyCount = useMemo(() => visits.filter((v: any) => !getVisitDate(v)).length, [visits]);
+
+  const filteredVisits = useMemo(() => {
+    if (!range) return visits;
+    return visits.filter((v: any) => {
+      const dt = getVisitDate(v);
+      if (!dt) return false;
+      return dt >= range.start && dt <= range.end;
+    });
+  }, [visits, range]);
+
+  const stats = useMemo(() => computeStats(filteredVisits, students), [filteredVisits, students]);
   const triageColor: Record<string, string> = { 'ฉุกเฉิน': 'bg-rose-500', 'ด่วน': 'bg-amber-500', 'ปกติ': 'bg-emerald-500' };
 
   const exportCsv = () => {
     // ส่งออกแบบไม่ระบุชื่อ (ใช้รหัสอ้างอิงการรับบริการแทน) เพื่อนำไปทำสถิติ
-    const header = ['รหัสการรับบริการ', 'เวลา', 'คณะ', 'อาการ', 'ระดับความเร่งด่วน', 'การวินิจฉัย', 'ยาที่จ่าย', 'สถานะ'];
-    const rows = visits.map((v: any) => [v.id, v.time, v.faculty, v.symptom, v.triage, v.diagnosis, (v.meds || []).join(' | '), v.status]);
+    const header = ['รหัสการรับบริการ', 'วันที่บันทึก', 'เวลา', 'คณะ', 'อาการ', 'ระดับความเร่งด่วน', 'การวินิจฉัย', 'ยาที่จ่าย', 'สถานะ'];
+    const rows = filteredVisits.map((v: any) => {
+      const dt = getVisitDate(v);
+      return [
+        v.id,
+        dt ? dt.toLocaleDateString('th-TH') : '-',
+        v.time,
+        v.faculty,
+        v.symptom,
+        v.triage,
+        v.diagnosis,
+        (v.meds || []).join(' | '),
+        v.status,
+      ];
+    });
     const csv = [header, ...rows].map(r => r.map((c: any) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `unicare-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `unicare-report-${period}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    addToast('ส่งออกรายงานสำเร็จ', `ดาวน์โหลดไฟล์ CSV (${visits.length} รายการ, ไม่ระบุชื่อ) เปิดด้วย Excel ได้ทันที`);
+    addToast('ส่งออกรายงานสำเร็จ', `ดาวน์โหลดไฟล์ CSV (${filteredVisits.length} รายการ, ช่วง ${PERIOD_OPTIONS.find(p => p.id === period)?.label})`);
   };
 
   return (
     <div className="max-w-[1440px] mx-auto space-y-5">
-      <div className={`p-4 sm:p-6 rounded-2xl border ${theme.card} flex flex-col md:flex-row md:items-center justify-between gap-4`}>
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 sm:p-3 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 shrink-0"><BarChart3 size={22} /></div>
-          <div>
-            <h3 className={`font-bold text-base sm:text-lg ${theme.heading}`}>รายงาน & สถิติห้องพยาบาล</h3>
-            <p className={`text-xs ${theme.subText}`}>คำนวณจากข้อมูลการเข้ารับบริการจริงในระบบ (อัปเดตทันทีเมื่อมีการบันทึก)</p>
+      <div className={`p-4 sm:p-6 rounded-2xl border ${theme.card} space-y-4`}>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 sm:p-3 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 shrink-0"><BarChart3 size={22} /></div>
+            <div>
+              <h3 className={`font-bold text-base sm:text-lg ${theme.heading}`}>รายงาน & สถิติห้องพยาบาล</h3>
+              <p className={`text-xs ${theme.subText}`}>
+                {range ? `ช่วงเวลา: ${range.description} (${filteredVisits.length} รายการ)` : `ข้อมูลทั้งหมด (${filteredVisits.length} รายการ)`}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={exportCsv} className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl bg-teal-600 text-white font-bold text-xs hover:bg-teal-700 shadow-md flex items-center justify-center gap-1.5">
+              <Download size={14} /> ส่งออก Excel (CSV)
+            </button>
+            <button onClick={() => window.print()} className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl border border-teal-500/30 text-teal-700 dark:text-teal-300 font-bold text-xs hover:bg-teal-500/10 flex items-center justify-center gap-1.5">
+              <Printer size={14} /> พิมพ์ / PDF
+            </button>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={exportCsv} className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl bg-teal-600 text-white font-bold text-xs hover:bg-teal-700 shadow-md flex items-center justify-center gap-1.5">
-            <Download size={14} /> ส่งออก Excel (CSV)
-          </button>
-          <button onClick={() => window.print()} className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl border border-teal-500/30 text-teal-700 dark:text-teal-300 font-bold text-xs hover:bg-teal-500/10 flex items-center justify-center gap-1.5">
-            <Printer size={14} /> พิมพ์ / PDF
-          </button>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`text-xs font-semibold flex items-center gap-1.5 ${theme.subText}`}>
+              <Calendar size={14} className="text-teal-600" /> ช่วงเวลารายงาน:
+            </span>
+            {PERIOD_OPTIONS.map(opt => (
+              <button
+                key={opt.id}
+                onClick={() => setPeriod(opt.id)}
+                className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                  period === opt.id
+                    ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+                    : `${theme.cardInner} hover:border-teal-500/40`
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          {legacyCount > 0 && period !== 'all' && (
+            <p className={`text-[11px] ${theme.subText}`}>
+              * มีข้อมูลเดิม {legacyCount} รายการที่ไม่มีวันที่บันทึก (เลือก "ทั้งหมด" เพื่อดูรวม)
+            </p>
+          )}
         </div>
       </div>
 
@@ -87,9 +210,9 @@ export default function Reports({ data, theme, addToast }: { data: any; theme: a
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
           { label: 'ผู้รับบริการทั้งหมด', value: stats.total, unit: 'ครั้ง', icon: Users, valCls: theme.heading, bgCls: 'bg-teal-500/10 text-teal-600 dark:text-teal-400' },
-          { label: 'กรณีฉุกเฉิน', value: visits.filter((v: any) => v.triage === 'ฉุกเฉิน').length, unit: 'ราย', icon: Siren, valCls: 'text-rose-600 dark:text-rose-400', bgCls: 'bg-rose-500/10 text-rose-600 dark:text-rose-400' },
-          { label: 'ส่งต่อโรงพยาบาล', value: visits.filter((v: any) => v.status.includes('ส่งตัว')).length, unit: 'ราย', icon: Building2, valCls: 'text-amber-600 dark:text-amber-400', bgCls: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' },
-          { label: 'จำนวนการจ่ายยา', value: visits.reduce((s: number, v: any) => s + (v.meds?.length || 0), 0), unit: 'รายการ', icon: Pill, valCls: 'text-sky-600 dark:text-sky-400', bgCls: 'bg-sky-500/10 text-sky-600 dark:text-sky-400' },
+          { label: 'กรณีฉุกเฉิน', value: filteredVisits.filter((v: any) => v.triage === 'ฉุกเฉิน').length, unit: 'ราย', icon: Siren, valCls: 'text-rose-600 dark:text-rose-400', bgCls: 'bg-rose-500/10 text-rose-600 dark:text-rose-400' },
+          { label: 'ส่งต่อโรงพยาบาล', value: filteredVisits.filter((v: any) => String(v.status || '').includes('ส่งตัว')).length, unit: 'ราย', icon: Building2, valCls: 'text-amber-600 dark:text-amber-400', bgCls: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' },
+          { label: 'จำนวนการจ่ายยา', value: filteredVisits.reduce((s: number, v: any) => s + (v.meds?.length || 0), 0), unit: 'รายการ', icon: Pill, valCls: 'text-sky-600 dark:text-sky-400', bgCls: 'bg-sky-500/10 text-sky-600 dark:text-sky-400' },
         ].map(k => {
           const Icon = k.icon;
           return (
@@ -113,7 +236,7 @@ export default function Reports({ data, theme, addToast }: { data: any; theme: a
       {/* AI Summary */}
       <div className="p-5 rounded-2xl bg-teal-500/10 border border-teal-500/30">
         <p className="text-xs font-bold text-teal-700 dark:text-teal-300 flex items-center gap-2 mb-2"><Sparkles size={14} /> AI สรุปภาพรวมอัตโนมัติ</p>
-        <p className="text-xs whitespace-pre-line leading-relaxed">{answerQuestion('สรุปสถิติวันนี้', data)}</p>
+        <p className="text-xs whitespace-pre-line leading-relaxed">{answerQuestion('สรุปสถิติวันนี้', { ...data, visits: filteredVisits })}</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">

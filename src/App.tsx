@@ -221,7 +221,7 @@ export default function App() {
       seenReqIds.current = new Set(requests.map(r => r.id));
       return;
     }
-    const labels: Record<string, string> = { bed: 'จองเตียง', medicine: 'ขอยา', allergy: 'แจ้งประวัติแพ้ยา', emergency: 'เรียกฉุกเฉิน' };
+    const labels: Record<string, string> = { bed: 'จองเตียง', medicine: 'ขอยา / เบิกยา', allergy: 'แจ้งประวัติแพ้ยา', emergency: 'เรียกฉุกเฉิน', mental: 'บริการสุขภาวะจิต' };
     requests.filter(r => !seenReqIds.current!.has(r.id)).forEach(r => {
       seenReqIds.current!.add(r.id);
       if (r.type === 'emergency') {
@@ -290,6 +290,22 @@ export default function App() {
       addToast('เตียงไม่ว่าง', 'กรุณาเลือกเตียงที่ว่างอยู่', 'warning');
       return;
     }
+    const reqDate = r.payload?.bookingDate;
+    const reqSlot = r.payload?.timeSlot;
+    if (reqDate && reqSlot) {
+      const conflict = requests.find(other =>
+        other.id !== r.id &&
+        other.type === 'bed' &&
+        other.status === REQ_STATUS.APPROVED &&
+        other.payload?.bedId === bedId &&
+        other.payload?.bookingDate === reqDate &&
+        other.payload?.timeSlot === reqSlot
+      );
+      if (conflict) {
+        addToast('จองซ้ำช่วงเวลา', `${bed.name} ถูกอนุมัติในวันที่ ${reqDate} (${reqSlot}) แล้ว`, 'warning');
+        return;
+      }
+    }
     setBeds(prev => prev.map(b => b.id === bedId ? {
       ...b, status: 'occupied', studentId: emailToId(r.email), studentName: r.name,
       symptom: r.payload?.symptom || '-', timeIn: nowTime(), requestId: r.id,
@@ -320,10 +336,12 @@ export default function App() {
         return;
       }
     }
-    const known = allergiesByEmail(r.email);
-    for (const i of items) {
-      const w = checkDrugAllergy(i.name + ' ' + (i.en || ''), known);
-      if (w && !window.confirm('⚠️ ' + i.name + ': ' + w.message + '\nยืนยันอนุมัติหรือไม่?')) return;
+    if (r.payload?.requestMode !== 'department') {
+      const known = allergiesByEmail(r.email);
+      for (const i of items) {
+        const w = checkDrugAllergy(i.name + ' ' + (i.en || ''), known);
+        if (w && !window.confirm('⚠️ ' + i.name + ': ' + w.message + '\nยืนยันอนุมัติหรือไม่?')) return;
+      }
     }
     setMedicines(prev => prev.map(m => {
       const it = items.find(i => i.id === m.id || i.name === m.name);
@@ -663,6 +681,7 @@ export default function App() {
     const newVisitRecord = {
       id: `VST-${nextNum}`,
       time,
+      createdAt: new Date().toISOString(),
       patientId: finalId,
       studentId: finalId,
       studentName: fullName,
@@ -1104,6 +1123,14 @@ export default function App() {
             beds={remoteBeds ?? beds}
             medicines={remoteMeds ?? medicines}
             myRequests={myRequests}
+            bookedBedSlots={requests
+              .filter(r => r.type === 'bed' && (r.status === REQ_STATUS.PENDING || r.status === REQ_STATUS.APPROVED))
+              .map(r => ({
+                bedId: r.payload?.bedId || r.payload?.preferredBedId || '',
+                bookingDate: r.payload?.bookingDate || '',
+                timeSlot: r.payload?.timeSlot || '',
+              }))
+              .filter(s => s.bedId && s.bookingDate && s.timeSlot)}
             onCreate={handleCreateRequest}
             addToast={addToast}
           />
@@ -1945,16 +1972,18 @@ export default function App() {
                       <p className={`text-xs py-2 text-center ${theme.subText}`}>ไม่มีคำขอออนไลน์ค้างอยู่</p>
                     ) : (
                       <div className="space-y-2">
-                        {quickPendingReqs.map(r => {
+                        {quickPendingReqs.filter(r => session?.role === 'admin' || r.type !== 'mental').map(r => {
                           const p = r.payload || {};
-                          const typeName = r.type === 'emergency' ? 'เรียกฉุกเฉิน' : r.type === 'bed' ? 'จองเตียง' : r.type === 'medicine' ? 'ขอยา' : 'แจ้งแพ้ยา';
+                          const typeName = r.type === 'emergency' ? 'เรียกฉุกเฉิน' : r.type === 'bed' ? 'จองเตียง' : r.type === 'medicine' ? (p.requestMode === 'department' ? 'เบิกยาหน่วยงาน' : 'ขอยา') : r.type === 'mental' ? 'สุขภาวะจิต' : 'แจ้งแพ้ยา';
                           const detail = r.type === 'bed'
-                            ? (p.symptom || p.preferredBedName || 'ขอพักฟื้น')
+                            ? `${p.symptom || p.preferredBedName || 'ขอพักฟื้น'}${p.bookingDate ? ` (${p.bookingDate})` : ''}`
                             : r.type === 'medicine'
-                              ? (p.items || []).map((i: any) => `${i.name} x${i.qty}`).join(', ')
-                              : r.type === 'allergy'
-                                ? `แพ้ ${p.drugName || '-'}`
-                                : (p.message || 'ต้องการความช่วยเหลือด่วน');
+                              ? `${p.requestMode === 'department' ? `[${p.departmentName || 'หน่วยงาน'}] ` : ''}` + (p.items || []).map((i: any) => `${i.name} x${i.qty}`).join(', ')
+                              : r.type === 'mental'
+                                ? `${p.channel || '-'} • ${p.bookingDate || '-'} ${p.timeSlot || ''}`
+                                : r.type === 'allergy'
+                                  ? `แพ้ ${p.drugName || '-'}`
+                                  : (p.message || 'ต้องการความช่วยเหลือด่วน');
                           const chosenBedId = freeBedsList.find(b => b.id === p.preferredBedId)?.id || freeBedsList[0]?.id || '';
 
                           return (
@@ -1994,6 +2023,14 @@ export default function App() {
                                     className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"
                                   >
                                     ยืนยันแพ้ยา
+                                  </button>
+                                )}
+                                {r.type === 'mental' && (
+                                  <button
+                                    onClick={() => setRequestStatus(r, REQ_STATUS.RECEIVED)}
+                                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px]"
+                                  >
+                                    รับเรื่องแล้ว
                                   </button>
                                 )}
                                 {r.type === 'emergency' && (
@@ -3930,6 +3967,7 @@ export default function App() {
               medicines={medicines}
               allAllergiesByEmail={allergiesByEmail}
               theme={theme}
+              isAdmin={session?.role === 'admin'}
               onApproveBed={approveBedRequest}
               onFinishBed={finishBedRequest}
               onApproveMedicine={approveMedicineRequest}

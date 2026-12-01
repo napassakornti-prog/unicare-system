@@ -151,7 +151,8 @@ export async function syncLocalToSupabase(data: {
         meds: v.meds || [],
         bed_id: v.bedId,
         allergies: v.allergies || [],
-        allergy_reaction: v.allergyReaction || ''
+        allergy_reaction: v.allergyReaction || '',
+        ...(v.createdAt ? { created_at: v.createdAt } : {}),
       })));
       if (error) throw error;
     }

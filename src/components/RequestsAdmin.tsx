@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bed, Pill, ShieldAlert, Siren, Inbox, Clock, CheckCircle2 } from 'lucide-react';
+import { Bed, Pill, ShieldAlert, Siren, Inbox, Clock, CheckCircle2, HeartHandshake, Calendar, Building2, Lock } from 'lucide-react';
 import { checkDrugAllergy } from '../ai';
 import { Req, REQ_STATUS } from '../requests';
 
@@ -8,13 +8,15 @@ const FILTERS = [
   { id: 'pending', label: 'รอดำเนินการ' },
   { id: 'emergency', label: 'ฉุกเฉิน' },
   { id: 'bed', label: 'จองเตียง' },
-  { id: 'medicine', label: 'ขอยา' },
+  { id: 'medicine', label: 'ขอยา / เบิกยา' },
+  { id: 'mental', label: 'สุขภาวะจิต' },
   { id: 'allergy', label: 'แจ้งแพ้ยา' },
 ];
 
 const typeMeta: Record<string, { label: string; icon: any; cls: string }> = {
   bed: { label: 'จองเตียง', icon: Bed, cls: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
-  medicine: { label: 'ขอยา', icon: Pill, cls: 'bg-blue-500/10 text-blue-600 dark:text-blue-400' },
+  medicine: { label: 'ขอยา / เบิกยา', icon: Pill, cls: 'bg-blue-500/10 text-blue-600 dark:text-blue-400' },
+  mental: { label: 'บริการสุขภาวะจิต', icon: HeartHandshake, cls: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400' },
   allergy: { label: 'แจ้งแพ้ยา', icon: ShieldAlert, cls: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' },
   emergency: { label: 'เรียกฉุกเฉิน', icon: Siren, cls: 'bg-rose-500/10 text-rose-600 dark:text-rose-400' },
 };
@@ -22,16 +24,18 @@ const typeMeta: Record<string, { label: string; icon: any; cls: string }> = {
 const chip = (s: string) =>
   s === REQ_STATUS.APPROVED || s === REQ_STATUS.DONE ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
   : s === REQ_STATUS.REJECTED ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
-  : s === REQ_STATUS.ACK ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20'
+  : s === REQ_STATUS.ACK || s === REQ_STATUS.RECEIVED || s === REQ_STATUS.SCHEDULED ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20'
   : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20';
 
 const isActiveReq = (r: Req) =>
   r.status === REQ_STATUS.PENDING ||
   r.status === REQ_STATUS.ACK ||
+  r.status === REQ_STATUS.RECEIVED ||
+  r.status === REQ_STATUS.SCHEDULED ||
   ((r.type === 'bed' || r.type === 'medicine') && r.status === REQ_STATUS.APPROVED);
 
 export default function RequestsAdmin({
-  requests, beds, medicines, allAllergiesByEmail, theme,
+  requests, beds, medicines, allAllergiesByEmail, theme, isAdmin = false,
   onApproveBed, onFinishBed, onApproveMedicine, onApproveAllergy, onReject, onSetStatus,
 }: {
   requests: Req[];
@@ -39,6 +43,7 @@ export default function RequestsAdmin({
   medicines: any[];
   allAllergiesByEmail: (email: string) => string[];
   theme: any;
+  isAdmin?: boolean;
   onApproveBed: (r: Req, bedId: string) => void;
   onFinishBed: (r: Req) => void;
   onApproveMedicine: (r: Req) => void;
@@ -50,18 +55,22 @@ export default function RequestsAdmin({
   const [bedChoice, setBedChoice] = useState<Record<string, string>>({});
   const freeBeds = beds.filter(b => b.status === 'available');
 
-  const emergencyActiveCount = requests.filter(r => r.type === 'emergency' && (r.status === REQ_STATUS.PENDING || r.status === REQ_STATUS.ACK)).length;
-  const bedPendingCount = requests.filter(r => r.type === 'bed' && r.status === REQ_STATUS.PENDING).length;
-  const medPendingCount = requests.filter(r => r.type === 'medicine' && r.status === REQ_STATUS.PENDING).length;
-  const allergyPendingCount = requests.filter(r => r.type === 'allergy' && r.status === REQ_STATUS.PENDING).length;
+  // จำกัดสิทธิ์การเข้าถึงข้อมูลคำขอสุขภาวะจิตเฉพาะ Admin/เจ้าหน้าที่ที่มีสิทธิ์เท่านั้น
+  const visibleRequests = isAdmin ? requests : requests.filter(r => r.type !== 'mental');
+  const visibleFilters = isAdmin ? FILTERS : FILTERS.filter(f => f.id !== 'mental');
+
+  const emergencyActiveCount = visibleRequests.filter(r => r.type === 'emergency' && (r.status === REQ_STATUS.PENDING || r.status === REQ_STATUS.ACK)).length;
+  const bedPendingCount = visibleRequests.filter(r => r.type === 'bed' && r.status === REQ_STATUS.PENDING).length;
+  const medPendingCount = visibleRequests.filter(r => r.type === 'medicine' && r.status === REQ_STATUS.PENDING).length;
+  const allergyPendingCount = visibleRequests.filter(r => r.type === 'allergy' && r.status === REQ_STATUS.PENDING).length;
 
   const filterCount = (id: string) => {
-    if (id === 'all') return requests.length;
-    if (id === 'pending') return requests.filter(isActiveReq).length;
-    return requests.filter(r => r.type === id).length;
+    if (id === 'all') return visibleRequests.length;
+    if (id === 'pending') return visibleRequests.filter(isActiveReq).length;
+    return visibleRequests.filter(r => r.type === id).length;
   };
 
-  const activeQueue = requests
+  const activeQueue = visibleRequests
     .filter(r => {
       if (!isActiveReq(r)) return false;
       if (filter === 'all' || filter === 'pending') return true;
@@ -77,7 +86,7 @@ export default function RequestsAdmin({
 
   const historyQueue = filter === 'pending'
     ? []
-    : requests.filter(r => {
+    : visibleRequests.filter(r => {
         if (isActiveReq(r)) return false;
         if (filter === 'all') return true;
         return r.type === filter;
@@ -134,7 +143,7 @@ export default function RequestsAdmin({
             <p className={`text-xs mt-1 ${theme.subText}`}>พิจารณาอนุมัติการจองเตียง การขอยา ยืนยันประวัติแพ้ยา และตอบรับการเรียกฉุกเฉิน (อัปเดตอัตโนมัติ)</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {FILTERS.map(f => (
+            {visibleFilters.map(f => (
               <button
                 key={f.id}
                 onClick={() => setFilter(f.id)}
@@ -200,16 +209,36 @@ export default function RequestsAdmin({
                     {r.type === 'bed' && (
                       <>
                         <p>อาการ: <strong>{p.symptom}</strong></p>
+                        {(p.bookingDate || p.timeSlot) && (
+                          <p className="flex items-center gap-1.5 text-teal-700 dark:text-teal-300 font-semibold">
+                            <Calendar size={12} />
+                            วันที่ {p.bookingDate || '-'} {p.timeSlot ? `• ${p.timeSlot}` : ''}
+                          </p>
+                        )}
                         {p.preferredBedName && <p className={theme.subText}>เตียงที่ต้องการ: {p.preferredBedName}</p>}
                         {p.bedName && <p className="text-emerald-600 dark:text-emerald-400 font-semibold">จัดให้: {p.bedName}</p>}
                       </>
                     )}
                     {r.type === 'medicine' && (
                       <>
-                        <p>อาการ: <strong>{p.symptom}</strong></p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            p.requestMode === 'department'
+                              ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
+                              : 'bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                          }`}>
+                            {p.requestMode === 'department' ? 'เบิกในนามคณะ/หน่วยงาน' : 'ขอรับยาในนามส่วนตัว'}
+                          </span>
+                          {p.requestMode === 'department' && p.departmentName && (
+                            <span className="font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
+                              <Building2 size={12} /> {p.departmentName}
+                            </span>
+                          )}
+                        </div>
+                        <p>{p.requestMode === 'department' ? 'วัตถุประสงค์' : 'อาการ'}: <strong>{p.symptom}</strong></p>
                         {(p.items || []).map((i: any) => {
                           const med = medicines.find(m => m.id === i.id || m.name === i.name);
-                          const warn = checkDrugAllergy(i.name + ' ' + (i.en || ''), known);
+                          const warn = p.requestMode === 'department' ? null : checkDrugAllergy(i.name + ' ' + (i.en || ''), known);
                           return (
                             <p key={i.id} className="flex flex-wrap gap-x-2 items-center">
                               <span className="font-semibold">{i.name}</span>
@@ -220,6 +249,20 @@ export default function RequestsAdmin({
                           );
                         })}
                       </>
+                    )}
+                    {r.type === 'mental' && (
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 text-[10px] font-bold flex items-center gap-1">
+                            <Lock size={10} /> ข้อมูลจำกัดสิทธิ์เฉพาะเจ้าหน้าที่
+                          </span>
+                          <span className="font-bold">ช่องทาง: {p.channel || '-'}</span>
+                        </div>
+                        <p className="flex items-center gap-1.5 text-teal-700 dark:text-teal-300 font-semibold">
+                          <Calendar size={12} /> วันที่สะดวก: {p.bookingDate || '-'} {p.timeSlot ? `• ${p.timeSlot}` : ''}
+                        </p>
+                        {p.topic && <p>รายละเอียด: <strong>{p.topic}</strong></p>}
+                      </div>
                     )}
                     {r.type === 'allergy' && (
                       <p>ยา: <strong>{p.drugName}</strong> ({p.drugFamily}) • อาการ: {p.reaction || '-'} • {p.severity}</p>
@@ -257,6 +300,15 @@ export default function RequestsAdmin({
                     )}
                     {r.type === 'medicine' && r.status === REQ_STATUS.APPROVED && (
                       <button onClick={() => onSetStatus(r, REQ_STATUS.DONE)} className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-700 text-white text-xs font-bold hover:bg-slate-800">ผู้ขอรับยาแล้ว</button>
+                    )}
+                    {r.type === 'mental' && pending && (
+                      <button onClick={() => onSetStatus(r, REQ_STATUS.RECEIVED)} className="min-h-[42px] px-4 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold hover:bg-sky-700">รับเรื่องแล้ว</button>
+                    )}
+                    {r.type === 'mental' && (pending || r.status === REQ_STATUS.RECEIVED) && (
+                      <button onClick={() => onSetStatus(r, REQ_STATUS.SCHEDULED)} className="min-h-[42px] px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700">นัดหมายแล้ว</button>
+                    )}
+                    {r.type === 'mental' && (r.status === REQ_STATUS.RECEIVED || r.status === REQ_STATUS.SCHEDULED) && (
+                      <button onClick={() => onSetStatus(r, REQ_STATUS.DONE)} className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700">เสร็จสิ้น</button>
                     )}
                     {r.type === 'allergy' && pending && (
                       <button onClick={() => onApproveAllergy(r)} className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700">ยืนยันข้อมูลแพ้ยา</button>
@@ -308,12 +360,14 @@ export default function RequestsAdmin({
                   const Icon = meta.icon;
                   const p = r.payload || {};
                   const summary = r.type === 'bed'
-                    ? `${p.symptom || '-'}${p.bedName ? ` • ${p.bedName}` : ''}`
+                    ? `${p.symptom || '-'}${p.bookingDate ? ` (${p.bookingDate} ${p.timeSlot || ''})` : ''}${p.bedName ? ` • ${p.bedName}` : ''}`
                     : r.type === 'medicine'
-                      ? (p.items || []).map((i: any) => `${i.name} x${i.qty}`).join(', ')
-                      : r.type === 'allergy'
-                        ? `${p.drugName || '-'} (${p.drugFamily || '-'})`
-                        : (p.message || 'เหตุฉุกเฉิน');
+                      ? `${p.requestMode === 'department' ? `[${p.departmentName || 'หน่วยงาน'}] ` : ''}` + (p.items || []).map((i: any) => `${i.name} x${i.qty}`).join(', ')
+                      : r.type === 'mental'
+                        ? `${p.channel || '-'} • ${p.bookingDate || '-'} ${p.timeSlot || ''}`
+                        : r.type === 'allergy'
+                          ? `${p.drugName || '-'} (${p.drugFamily || '-'})`
+                          : (p.message || 'เหตุฉุกเฉิน');
 
                   return (
                     <div key={r.id} className={`p-3.5 rounded-xl border text-xs space-y-1.5 ${theme.cardInner}`}>
