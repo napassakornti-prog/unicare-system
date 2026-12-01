@@ -8,7 +8,7 @@ export default function AiChat({ data, theme, darkMode }: { data: any; theme: an
   const [messages, setMessages] = useState<Msg[]>([
     {
       role: 'ai',
-      text: 'สวัสดีครับ ผมคือ UniCare AI Assistant 🤖\nช่วยสรุปสถิติ ตอบคำถามเกี่ยวกับข้อมูลห้องพยาบาล และเตือนสต็อกยา\n\n🔒 ประมวลผลภายในระบบ ไม่ส่งข้อมูลระบุตัวตนผู้ป่วยออกภายนอก (PDPA)',
+      text: 'สวัสดีครับ ผมคือ KSUCare AI Assistant 🤖\nช่วยสรุปสถิติ ตอบคำถามเกี่ยวกับข้อมูลห้องพยาบาล และเตือนสต็อกยา\n\n🔒 ประมวลผลภายในระบบ ไม่ส่งข้อมูลระบุตัวตนผู้ป่วยออกภายนอก (PDPA)',
     },
   ]);
   const [input, setInput] = useState('');
@@ -52,7 +52,7 @@ export default function AiChat({ data, theme, darkMode }: { data: any; theme: an
               <Bot size={22} />
             </div>
             <div>
-              <h3 className={`font-bold text-base ${theme.heading}`}>UniCare AI Assistant (Secure & Local PII Shield)</h3>
+              <h3 className={`font-bold text-base ${theme.heading}`}>KSUCare AI Assistant (Secure & Local PII Shield)</h3>
               <p className={`text-xs ${theme.subText}`}>สรุปสถิติ • ตอบคำถามจากข้อมูลในระบบ • เตือนสต็อกยา</p>
             </div>
           </div>

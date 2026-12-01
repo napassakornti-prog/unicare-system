@@ -150,7 +150,7 @@ export default function Reports({ data, theme, addToast }: { data: any; theme: a
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `unicare-report-${period}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `ksucare-report-${period}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     addToast('ส่งออกรายงานสำเร็จ', `ดาวน์โหลดไฟล์ CSV (${filteredVisits.length} รายการ, ช่วง ${PERIOD_OPTIONS.find(p => p.id === period)?.label})`);

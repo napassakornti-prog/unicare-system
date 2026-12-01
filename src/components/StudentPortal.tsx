@@ -290,7 +290,7 @@ export default function StudentPortal({
           <div className="absolute -left-10 -bottom-24 w-64 h-64 rounded-full bg-teal-950/20 pointer-events-none"></div>
           <div className="relative flex items-start justify-between gap-2">
             <div>
-              <p className="text-[10px] font-bold tracking-[0.2em] text-teal-100">UNICARE HEALTH CARD</p>
+              <p className="text-[10px] font-bold tracking-[0.2em] text-teal-100">KSUCARE HEALTH CARD</p>
               <p className="text-[11px] text-teal-100 mt-0.5">มหาวิทยาลัยกาฬสินธุ์</p>
             </div>
             <span className="px-3 py-1 rounded-full bg-white/15 border border-white/25 text-[11px] font-bold shrink-0">
@@ -399,7 +399,7 @@ export default function StudentPortal({
         </div>
       </div>
 
-      {/* ===== ช่องทางแจ้งเหตุฉุกเฉิน (UniCare + สายด่วน 1669) ===== */}
+      {/* ===== ช่องทางแจ้งเหตุฉุกเฉิน (KSUCare + สายด่วน 1669) ===== */}
       <div className="p-4 sm:p-5 rounded-3xl border border-rose-500/30 bg-gradient-to-r from-rose-500/10 via-rose-500/5 to-transparent flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-start gap-3 min-w-0">
           <div className="w-11 h-11 rounded-2xl bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-rose-600/25">

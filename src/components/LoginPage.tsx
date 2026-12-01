@@ -278,7 +278,7 @@ export default function LoginPage({
               <Activity size={26} className="stroke-[2.5]" />
             </div>
             <div className="leading-tight">
-              <p className="text-xl font-black tracking-tight">UniCare</p>
+              <p className="text-xl font-black tracking-tight">KSUCare</p>
               <p className="text-[11px] text-teal-100">ระบบห้องพยาบาล ม.กาฬสินธุ์</p>
             </div>
           </div>
@@ -307,7 +307,7 @@ export default function LoginPage({
           <div className="md:hidden flex items-center gap-2.5 mb-5">
             <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center"><Activity size={22} /></div>
             <div className="leading-tight">
-              <p className="font-black text-teal-900">UniCare</p>
+              <p className="font-black text-teal-900">KSUCare</p>
               <p className="text-[10px] text-slate-500">ระบบห้องพยาบาล ม.กาฬสินธุ์</p>
             </div>
           </div>

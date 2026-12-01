@@ -492,7 +492,7 @@ export default function App() {
   const [popupMessages, setPopupMessages] = useState<Array<{ role: 'ai' | 'user'; text: string }>>([
     {
       role: 'ai',
-      text: 'สวัสดีครับ ผมคือ UniCare AI Assistant 🤖\nพร้อมช่วยแนะนำแนวทางซักถามอาการคนไข้, แนะนำคำถามเพิ่มเติม, และตรวจสอบความปลอดภัยด้านยาระหว่างซักถามคนไข้ครับ',
+      text: 'สวัสดีครับ ผมคือ KSUCare AI Assistant 🤖\nพร้อมช่วยแนะนำแนวทางซักถามอาการคนไข้, แนะนำคำถามเพิ่มเติม, และตรวจสอบความปลอดภัยด้านยาระหว่างซักถามคนไข้ครับ',
     },
   ]);
   const [popupInput, setPopupInput] = useState('');
@@ -1085,7 +1085,7 @@ export default function App() {
               <GraduationCap size={20} />
             </div>
             <div>
-              <span className={`font-black text-sm tracking-tight ${theme.heading}`}>UniCare</span>
+              <span className={`font-black text-sm tracking-tight ${theme.heading}`}>KSUCare</span>
               <p className={`text-[10px] ${theme.subText}`}>ระบบห้องพยาบาล ม.กาฬสินธุ์</p>
             </div>
           </div>
@@ -1167,7 +1167,7 @@ export default function App() {
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className={`text-base font-bold tracking-tight ${theme.heading}`}>UniCare</span>
+                    <span className={`text-base font-bold tracking-tight ${theme.heading}`}>KSUCare</span>
                     <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-teal-500/20 text-teal-600 dark:text-teal-300 border border-teal-500/30">HIS</span>
                   </div>
                   <p className={`text-[10px] truncate ${theme.subText}`}>ระบบห้องพยาบาล ม.กาฬสินธุ์</p>
@@ -1270,7 +1270,7 @@ export default function App() {
             {!sidebarCollapsed && (
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className={`text-lg font-bold tracking-tight ${theme.heading}`}>UniCare</span>
+                  <span className={`text-lg font-bold tracking-tight ${theme.heading}`}>KSUCare</span>
                   <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-teal-500/20 text-teal-600 dark:text-teal-300 border border-teal-500/30">HIS</span>
                 </div>
                 <p className={`text-[11px] truncate ${theme.subText}`}>ระบบห้องพยาบาล ม.กาฬสินธุ์</p>
@@ -1591,7 +1591,7 @@ export default function App() {
                     <ShieldCheck size={20} className="text-teal-300" />
                   </div>
                   <div className="min-w-0">
-                    <h4 className="font-bold text-xs sm:text-sm truncate">UniCare Intelligent Nursing System — ม.กาฬสินธุ์</h4>
+                    <h4 className="font-bold text-xs sm:text-sm truncate">KSUCare Intelligent Nursing System — ม.กาฬสินธุ์</h4>
                     <p className="text-[11px] text-teal-200 mt-0.5 line-clamp-1">
                       บันทึกข้อมูลเรียลไทม์ • ตรวจการแพ้ยาและแพ้ข้ามกลุ่มอัตโนมัติ • มาตรฐาน PDPA
                     </p>
@@ -3995,7 +3995,7 @@ export default function App() {
                 </div>
                 <div>
                   <h4 className={`font-bold text-xs flex items-center gap-1.5 ${theme.heading}`}>
-                    UniCare AI Assistant
+                    KSUCare AI Assistant
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                   </h4>
                   <p className={`text-[10px] ${theme.subText}`}>ผู้ช่วยซักประวัติอาการ & ตรวจความปลอดภัยยา</p>
