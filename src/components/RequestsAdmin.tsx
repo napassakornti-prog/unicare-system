@@ -54,6 +54,8 @@ export default function RequestsAdmin({
 }) {
   const [filter, setFilter] = useState('all');
   const [bedChoice, setBedChoice] = useState<Record<string, string>>({});
+  const [rejectTarget, setRejectTarget] = useState<Req | null>(null);
+  const [rejectNote, setRejectNote] = useState('');
   const freeBeds = beds.filter(b => b.status === 'available');
 
   // จำกัดสิทธิ์การเข้าถึงข้อมูลคำขอสุขภาวะจิตเฉพาะ Admin/เจ้าหน้าที่ที่มีสิทธิ์เท่านั้น
@@ -94,9 +96,8 @@ export default function RequestsAdmin({
       });
 
   const reject = (r: Req) => {
-    const note = window.prompt('เหตุผลที่ปฏิเสธ (แสดงให้ผู้ขอเห็น)', '');
-    if (note === null) return;
-    onReject(r, note);
+    setRejectTarget(r);
+    setRejectNote('');
   };
 
   const kpiCards = [
@@ -404,6 +405,57 @@ export default function RequestsAdmin({
           </div>
         </div>
       </div>
+
+      {/* Custom Reject Reason Modal */}
+      {rejectTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className={`w-full max-w-md rounded-2xl border p-5 space-y-4 shadow-2xl ${theme.modalBg || theme.card}`}>
+            <div>
+              <h4 className={`font-bold text-base ${theme.heading}`}>ปฏิเสธคำขอ • {rejectTarget.name}</h4>
+              <p className={`text-xs mt-1 ${theme.subText}`}>ระบุเหตุผลที่จะแสดงให้ผู้ส่งคำขอและส่งแจ้งทางอีเมล</p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {['เตียงเต็มในช่วงเวลาดังกล่าว', 'ยาหมดสต็อกชั่วคราว', 'ข้อมูลไม่ครบถ้วน กรุณาติดต่อห้องพยาบาล'].map(preset => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setRejectNote(preset)}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium hover:border-teal-500/50 ${theme.cardInner}`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+            <textarea
+              rows={3}
+              value={rejectNote}
+              onChange={e => setRejectNote(e.target.value)}
+              placeholder="พิมพ์เหตุผลเพิ่มเติม (หรือเว้นว่างได้)..."
+              className={`w-full p-3 rounded-xl border text-xs outline-none focus:border-rose-500 ${theme.inputBg}`}
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className={`min-h-[40px] px-4 py-2 rounded-xl border text-xs font-semibold ${theme.cardInner}`}
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onReject(rejectTarget, rejectNote.trim());
+                  setRejectTarget(null);
+                  setRejectNote('');
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+              >
+                ยืนยันปฏิเสธคำขอ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

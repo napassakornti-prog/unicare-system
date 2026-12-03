@@ -218,6 +218,15 @@ export default function App() {
   const [adminEmails, setAdminEmails] = useState<string[]>(() => getLocalAdminEmails());
   const [adminEmailInput, setAdminEmailInput] = useState('');
   const [newBedName, setNewBedName] = useState('');
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    danger?: boolean;
+    onConfirm: () => void;
+  } | null>(null);
+  const importFileRef = useRef<HTMLInputElement>(null);
+  const [importPreview, setImportPreview] = useState<{ fileName: string; rows: any[]; error?: string } | null>(null);
 
   // แจ้งเตือนฝั่งเจ้าหน้าที่เมื่อมีคำขอใหม่ (ฉุกเฉินมีเสียงเตือน)
   useEffect(() => {
@@ -549,22 +558,7 @@ export default function App() {
     addToast('จำหน่ายผู้ป่วยแล้ว', `${r.payload?.bedName || 'เตียง'} ว่างพร้อมใช้งาน • บันทึกเข้าแดชบอร์ดและประวัติการรักษาแล้ว`);
   };
 
-  const approveMedicineRequest = async (r: Req) => {
-    const items: any[] = r.payload?.items || [];
-    for (const i of items) {
-      const med = medicines.find(m => m.id === i.id || m.name === i.name);
-      if (!med || med.stock < i.qty) {
-        addToast('สต็อกไม่เพียงพอ', `${i.name} คงเหลือไม่พอสำหรับคำขอนี้`, 'error');
-        return;
-      }
-    }
-    if (r.payload?.requestMode !== 'department') {
-      const known = allergiesByEmail(r.email);
-      for (const i of items) {
-        const w = checkDrugAllergy(i.name + ' ' + (i.en || ''), known);
-        if (w && !window.confirm('⚠️ ' + i.name + ': ' + w.message + '\nยืนยันอนุมัติหรือไม่?')) return;
-      }
-    }
+  const finalizeApproveMedicine = async (r: Req, items: any[]) => {
     setMedicines(prev => prev.map(m => {
       const it = items.find(i => i.id === m.id || i.name === m.name);
       if (!it) return m;
@@ -576,6 +570,34 @@ export default function App() {
     notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.APPROVED, adminNote });
     refreshRequests();
     addToast('อนุมัติคำขอยา', `ตัดสต็อกยาให้ ${r.name} แล้ว`);
+  };
+
+  const approveMedicineRequest = async (r: Req) => {
+    const items: any[] = r.payload?.items || [];
+    for (const i of items) {
+      const med = medicines.find(m => m.id === i.id || m.name === i.name);
+      if (!med || med.stock < i.qty) {
+        addToast('สต็อกไม่เพียงพอ', `${i.name} คงเหลือไม่พอสำหรับคำขอนี้`, 'error');
+        return;
+      }
+    }
+    if (r.payload?.requestMode !== 'department') {
+      const known = allergiesByEmail(r.email);
+      const warnings = items
+        .map(i => ({ item: i, w: checkDrugAllergy(i.name + ' ' + (i.en || ''), known) }))
+        .filter(x => !!x.w);
+      if (warnings.length > 0) {
+        setConfirmDialog({
+          title: '⚠️ แจ้งเตือนประวัติแพ้ยา',
+          message: warnings.map(x => `${x.item.name}: ${x.w!.message}`).join('\n') + '\n\nยืนยันอนุมัติคำขอยานี้หรือไม่?',
+          confirmLabel: 'ยืนยันอนุมัติ',
+          danger: true,
+          onConfirm: () => { void finalizeApproveMedicine(r, items); },
+        });
+        return;
+      }
+    }
+    await finalizeApproveMedicine(r, items);
   };
 
   const approveAllergyRequest = async (r: Req) => {
@@ -639,9 +661,16 @@ export default function App() {
       addToast('ลบเตียงไม่ได้', 'เตียงนี้มีผู้ป่วยอยู่ กรุณาจำหน่ายก่อน', 'warning');
       return;
     }
-    if (!window.confirm('ต้องการลบ ' + b.name + ' ออกจากระบบหรือไม่?')) return;
-    setBeds(prev => prev.filter(x => x.id !== bedId));
-    addToast('ลบเตียงแล้ว', b.name);
+    setConfirmDialog({
+      title: 'ยืนยันการลบเตียง',
+      message: `ต้องการลบ "${b.name}" ออกจากระบบหรือไม่?`,
+      confirmLabel: 'ลบเตียง',
+      danger: true,
+      onConfirm: () => {
+        setBeds(prev => prev.filter(x => x.id !== bedId));
+        addToast('ลบเตียงแล้ว', b.name);
+      },
+    });
   };
 
   const handleAddAdminEmail = () => {
@@ -1059,22 +1088,28 @@ export default function App() {
 
   // รีเซ็ตข้อมูลเป็น 0 ทั้งหมด (Reset All Data to 0)
   const handleResetAllToZero = () => {
-    if (window.confirm('ยืนยันต้องการรีเซ็ตข้อมูลทั้งหมดเป็น 0 หรือไม่?\n\n- ยอดผู้เข้ารับบริการจะกลายเป็น 0\n- เตียงพักฟื้นจะว่างทั้งหมด 6 เตียง\n- ล้างประวัติการรักษาทั้งหมด')) {
-      const cleanBeds = INITIAL_BEDS.map(b => ({ ...b, status: 'available', studentId: null, studentName: null, symptom: null, timeIn: null }));
-      setVisits([]);
-      setStudents([]);
-      setBeds(cleanBeds);
-      setMedicines(INITIAL_MEDICINES);
-      try {
-        localStorage.setItem(DB_KEYS.VISITS, JSON.stringify([]));
-        localStorage.setItem(DB_KEYS.STUDENTS, JSON.stringify([]));
-        localStorage.setItem(DB_KEYS.BEDS, JSON.stringify(cleanBeds));
-        localStorage.setItem(DB_KEYS.MEDICINES, JSON.stringify(INITIAL_MEDICINES));
-      } catch {}
-      clearRemoteVisitsAndStudents();
-      resetVisitForm();
-      addToast('รีเซ็ตข้อมูลสำเร็จ', 'ข้อมูลระบบถูกรีเซ็ตเป็น 0 ทั้งหมดเรียบร้อยแล้ว', 'info');
-    }
+    setConfirmDialog({
+      title: 'รีเซ็ตข้อมูลทั้งหมดเป็น 0',
+      message: 'ยืนยันต้องการรีเซ็ตข้อมูลทั้งหมดเป็น 0 หรือไม่?\n• ยอดผู้เข้ารับบริการจะกลายเป็น 0\n• เตียงพักฟื้นจะว่างทั้งหมด\n• ล้างประวัติการรักษาทั้งหมด',
+      confirmLabel: 'ยืนยันรีเซ็ตข้อมูล',
+      danger: true,
+      onConfirm: () => {
+        const cleanBeds = INITIAL_BEDS.map(b => ({ ...b, status: 'available', studentId: null, studentName: null, symptom: null, timeIn: null }));
+        setVisits([]);
+        setStudents([]);
+        setBeds(cleanBeds);
+        setMedicines(INITIAL_MEDICINES);
+        try {
+          localStorage.setItem(DB_KEYS.VISITS, JSON.stringify([]));
+          localStorage.setItem(DB_KEYS.STUDENTS, JSON.stringify([]));
+          localStorage.setItem(DB_KEYS.BEDS, JSON.stringify(cleanBeds));
+          localStorage.setItem(DB_KEYS.MEDICINES, JSON.stringify(INITIAL_MEDICINES));
+        } catch {}
+        clearRemoteVisitsAndStudents();
+        resetVisitForm();
+        addToast('รีเซ็ตข้อมูลสำเร็จ', 'ข้อมูลระบบถูกรีเซ็ตเป็น 0 ทั้งหมดเรียบร้อยแล้ว', 'info');
+      },
+    });
   };
 
   // โหลดข้อมูลตัวอย่างสำหรับการสาธิต (Load Demo Data)
@@ -4210,35 +4245,212 @@ export default function App() {
                 </div>
               )}
 
-              {/* TAB 3: นำเข้าข้อมูล CSV / Excel */}
-              {currentSettingsTab === 'import' && (
+              {/* TAB 3: นำเข้าข้อมูล CSV */}
+              {currentSettingsTab === 'import' && (() => {
+                const parseCsvLine = (line: string) => {
+                  const out: string[] = [];
+                  let cur = '';
+                  let inQuotes = false;
+                  for (let i = 0; i < line.length; i++) {
+                    const ch = line[i];
+                    if (ch === '"') {
+                      if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
+                      else inQuotes = !inQuotes;
+                    } else if (ch === ',' && !inQuotes) {
+                      out.push(cur.trim());
+                      cur = '';
+                    } else {
+                      cur += ch;
+                    }
+                  }
+                  out.push(cur.trim());
+                  return out;
+                };
+
+                const handleCsvFile = (file: File | undefined) => {
+                  if (!file) return;
+                  if (file.name.toLowerCase().endsWith('.xlsx') || file.name.toLowerCase().endsWith('.xls')) {
+                    setImportPreview({ fileName: file.name, rows: [], error: 'กรุณาบันทึกไฟล์ Excel เป็น .csv (UTF-8) ก่อนนำเข้า เพื่อให้ระบบอ่านภาษาไทยได้ถูกต้อง 100%' });
+                    return;
+                  }
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    const raw = String(reader.result || '').replace(/^\uFEFF/, '');
+                    const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+                    if (lines.length < 2) {
+                      setImportPreview({ fileName: file.name, rows: [], error: 'ไฟล์ไม่มีข้อมูล หรือมีเฉพาะหัวตาราง' });
+                      return;
+                    }
+                    const headers = parseCsvLine(lines[0]).map(h => h.toLowerCase());
+                    const colIdx = (...keys: string[]) => headers.findIndex(h => keys.some(k => h.includes(k)));
+                    const iId = colIdx('id', 'รหัส');
+                    const iName = colIdx('name', 'ชื่อ');
+                    const iRole = colIdx('role', 'บทบาท', 'ประเภท');
+                    const iFac = colIdx('faculty', 'คณะ', 'หน่วยงาน');
+                    const iDept = colIdx('department', 'สาขา');
+                    const iYear = colIdx('year', 'ชั้นปี');
+                    const iBlood = colIdx('blood', 'เลือด');
+                    const iPhone = colIdx('phone', 'โทร');
+                    const iAllergy = colIdx('allerg', 'แพ้ยา');
+
+                    if (iId < 0 || iName < 0) {
+                      setImportPreview({ fileName: file.name, rows: [], error: 'ไม่พบคอลัมน์ "รหัส" (id) หรือ "ชื่อ" (name) ในหัวตาราง' });
+                      return;
+                    }
+
+                    const parsed = lines.slice(1).map(l => {
+                      const cols = parseCsvLine(l);
+                      const id = cols[iId] || '';
+                      const name = cols[iName] || '';
+                      if (!id || !name) return null;
+                      const parts = name.split(/\s+/);
+                      const allergies = iAllergy >= 0 && cols[iAllergy]
+                        ? cols[iAllergy].split(/[;|/]/).map(s => s.trim()).filter(Boolean)
+                        : [];
+                      return {
+                        id,
+                        name,
+                        firstName: parts[0] || name,
+                        lastName: parts.slice(1).join(' '),
+                        role: (iRole >= 0 && cols[iRole]) || 'นักศึกษา',
+                        faculty: (iFac >= 0 && cols[iFac]) || STANDARD_FACULTIES[0],
+                        department: (iDept >= 0 && cols[iDept]) || '',
+                        year: (iYear >= 0 && cols[iYear]) || undefined,
+                        blood: (iBlood >= 0 && cols[iBlood]) || 'ไม่ระบุ',
+                        phone: (iPhone >= 0 && cols[iPhone]) || '',
+                        allergies,
+                        allergyReaction: '',
+                        severeAllergies: false,
+                        emergencyContact: '',
+                        visitsCount: 0,
+                      };
+                    }).filter(Boolean) as any[];
+
+                    setImportPreview({
+                      fileName: file.name,
+                      rows: parsed,
+                      error: parsed.length === 0 ? 'ไม่พบแถวข้อมูลที่สมบูรณ์ในไฟล์นี้' : undefined,
+                    });
+                  };
+                  reader.readAsText(file, 'utf-8');
+                };
+
+                const downloadTemplate = () => {
+                  const csv = '\uFEFFรหัส,ชื่อ-นามสกุล,บทบาท,คณะ,สาขาวิชา,ชั้นปี,กรุ๊ปเลือด,เบอร์โทร,แพ้ยา\n66010099,นายสมชาย ใจดี,นักศึกษา,คณะวิศวกรรมศาสตร์และเทคโนโลยีอุตสาหกรรม,วิศวกรรมคอมพิวเตอร์,ชั้นปีที่ 2,O,081-234-5678,Penicillin\n';
+                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = 'ksucare-import-template.csv';
+                  a.click();
+                  URL.revokeObjectURL(url);
+                };
+
+                const confirmImport = () => {
+                  if (!importPreview || importPreview.rows.length === 0) return;
+                  const map = new Map<string, any>(students.map(s => [String(s.id), s] as [string, any]));
+                  for (const row of importPreview.rows) {
+                    const prev = map.get(row.id);
+                    map.set(row.id, prev ? {
+                      ...prev,
+                      ...row,
+                      allergies: Array.from(new Set([...(prev.allergies || []), ...(row.allergies || [])])),
+                      visitsCount: prev.visitsCount || 0,
+                    } : row);
+                  }
+                  const merged = Array.from(map.values());
+                  setStudents(merged);
+                  try { localStorage.setItem(DB_KEYS.STUDENTS, JSON.stringify(merged)); } catch {}
+                  if (supabaseStatus === 'connected') pushStudents(merged);
+                  addToast('นำเข้าข้อมูลสำเร็จ', `อัปเดตและเพิ่มรายชื่อผู้ใช้บริการ ${importPreview.rows.length} รายการเรียบร้อยแล้ว`);
+                  setImportPreview(null);
+                  if (importFileRef.current) importFileRef.current.value = '';
+                };
+
+                return (
                 <div className={`p-4 sm:p-6 rounded-2xl border ${theme.card} space-y-4`}>
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 shrink-0">
-                      <Upload size={20} />
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2.5 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 shrink-0">
+                        <Upload size={20} />
+                      </div>
+                      <div>
+                        <h3 className={`font-bold text-sm sm:text-base ${theme.heading}`}>นำเข้าข้อมูลผู้ใช้บริการ (CSV)</h3>
+                        <p className={`text-xs ${theme.subText}`}>นำเข้ารายชื่อนักศึกษา อาจารย์ และบุคลากรเข้าสู่ทะเบียนและ Cloud</p>
+                      </div>
                     </div>
-                    <div>
-                      <h3 className={`font-bold text-sm sm:text-base ${theme.heading}`}>นำเข้าข้อมูลผู้ใช้บริการ (CSV / Excel)</h3>
-                      <p className={`text-xs ${theme.subText}`}>นำเข้ารายชื่อนักศึกษา อาจารย์ และบุคลากรเข้าสู่ระบบ</p>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={downloadTemplate}
+                      className={`min-h-[38px] px-3.5 py-1.5 rounded-xl border text-xs font-bold hover:border-teal-500/50 ${theme.cardInner}`}
+                    >
+                      ดาวน์โหลดไฟล์ตัวอย่าง (.csv)
+                    </button>
                   </div>
 
-                  <div className="p-6 rounded-2xl border-2 border-dashed border-teal-500/30 bg-teal-500/5 hover:bg-teal-500/10 transition-all text-center cursor-pointer">
+                  <input
+                    ref={importFileRef}
+                    type="file"
+                    accept=".csv,.xlsx,.xls"
+                    className="hidden"
+                    onChange={e => handleCsvFile(e.target.files?.[0])}
+                  />
+                  <div
+                    onClick={() => importFileRef.current?.click()}
+                    onDragOver={e => e.preventDefault()}
+                    onDrop={e => { e.preventDefault(); handleCsvFile(e.dataTransfer.files?.[0]); }}
+                    className="p-6 rounded-2xl border-2 border-dashed border-teal-500/30 bg-teal-500/5 hover:bg-teal-500/10 transition-all text-center cursor-pointer"
+                  >
                     <SheetIcon size={34} className="mx-auto text-emerald-600 dark:text-emerald-400 mb-2" />
-                    <p className="text-xs font-semibold">แตะเพื่อเลือกไฟล์ หรือลากไฟล์ CSV / XLSX มาวางที่นี่</p>
-                    <p className={`text-[11px] mt-1 ${theme.subText}`}>รองรับไฟล์ .csv, .xlsx (ขนาดไม่เกิน 25MB)</p>
+                    <p className="text-xs font-semibold">
+                      {importPreview ? `ไฟล์ที่เลือก: ${importPreview.fileName}` : 'แตะเพื่อเลือกไฟล์ หรือลากไฟล์ .csv มาวางที่นี่'}
+                    </p>
+                    <p className={`text-[11px] mt-1 ${theme.subText}`}>รองรับไฟล์ .csv (UTF-8) คอลัมน์: รหัส, ชื่อ-นามสกุล, บทบาท, คณะ, สาขาวิชา, ชั้นปี, กรุ๊ปเลือด, เบอร์โทร, แพ้ยา</p>
                   </div>
 
-                  <div className="flex justify-end">
-                    <button 
-                      onClick={() => addToast('ซิงค์ข้อมูลสำเร็จ', 'ดึงข้อมูลนักศึกษาใหม่จากไฟล์นำเข้าเรียบร้อย')}
-                      className="w-full sm:w-auto min-h-[42px] px-5 py-2.5 rounded-xl bg-teal-600 text-white font-bold text-xs hover:bg-teal-700 shadow-md"
+                  {importPreview?.error && (
+                    <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 font-semibold">
+                      {importPreview.error}
+                    </div>
+                  )}
+
+                  {importPreview && importPreview.rows.length > 0 && (
+                    <div className={`p-3.5 rounded-xl border space-y-2 ${theme.cardInner}`}>
+                      <p className={`text-xs font-bold ${theme.heading}`}>พบข้อมูลพร้อมนำเข้า {importPreview.rows.length} รายการ (ตัวอย่าง 5 รายการแรก)</p>
+                      <div className="space-y-1 text-[11px]">
+                        {importPreview.rows.slice(0, 5).map(r => (
+                          <div key={r.id} className="flex flex-wrap justify-between gap-2 py-1 border-b border-slate-200/60 dark:border-slate-800 last:border-0">
+                            <span className="font-mono font-bold text-teal-600">{r.id}</span>
+                            <span className="font-semibold flex-1">{r.name}</span>
+                            <span className={theme.subText}>{r.role} • {r.faculty}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex justify-end gap-2">
+                    {importPreview && (
+                      <button
+                        type="button"
+                        onClick={() => { setImportPreview(null); if (importFileRef.current) importFileRef.current.value = ''; }}
+                        className={`min-h-[42px] px-4 py-2 rounded-xl border text-xs font-semibold ${theme.cardInner}`}
+                      >
+                        ล้างไฟล์
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={!importPreview || importPreview.rows.length === 0}
+                      onClick={confirmImport}
+                      className="w-full sm:w-auto min-h-[42px] px-5 py-2.5 rounded-xl bg-teal-600 text-white font-bold text-xs hover:bg-teal-700 shadow-md disabled:opacity-40"
                     >
                       ยืนยันการนำเข้าข้อมูล
                     </button>
                   </div>
                 </div>
-              )}
+                );
+              })()}
             </div>
             );
           })()}
@@ -4780,6 +4992,45 @@ export default function App() {
                   </div>
                 );
               })()}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Custom Confirm Dialog Modal */}
+      {confirmDialog && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/55 backdrop-blur-sm p-4">
+          <div className={`w-full max-w-md rounded-2xl border p-5 space-y-4 shadow-2xl ${theme.modalBg}`}>
+            <div className="flex items-start gap-3">
+              <div className={`p-2.5 rounded-xl shrink-0 ${confirmDialog.danger ? 'bg-rose-500/15 text-rose-600' : 'bg-teal-500/15 text-teal-600'}`}>
+                <AlertTriangle size={20} />
+              </div>
+              <div className="min-w-0">
+                <h4 className={`font-bold text-base ${theme.heading}`}>{confirmDialog.title}</h4>
+                <p className={`text-xs mt-1 whitespace-pre-line leading-relaxed ${theme.subText}`}>{confirmDialog.message}</p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmDialog(null)}
+                className={`min-h-[40px] px-4 py-2 rounded-xl border text-xs font-semibold ${theme.cardInner}`}
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const fn = confirmDialog.onConfirm;
+                  setConfirmDialog(null);
+                  fn();
+                }}
+                className={`min-h-[40px] px-4 py-2 rounded-xl text-white text-xs font-bold ${
+                  confirmDialog.danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-teal-600 hover:bg-teal-700'
+                }`}
+              >
+                {confirmDialog.confirmLabel}
+              </button>
             </div>
           </div>
         </div>

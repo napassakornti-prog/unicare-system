@@ -281,8 +281,14 @@ export default function StudentPortal({
     }
   };
 
-  const sendEmergency = async () => {
-    if (!window.confirm('ต้องการเรียกเจ้าหน้าที่มาดูแลทันทีหรือไม่?')) return;
+  const [emergencyConfirmOpen, setEmergencyConfirmOpen] = useState(false);
+
+  const sendEmergency = () => {
+    setEmergencyConfirmOpen(true);
+  };
+
+  const confirmSendEmergency = async () => {
+    setEmergencyConfirmOpen(false);
     await onCreate('emergency', {
       message: 'ผู้ป่วยกดปุ่มเรียกฉุกเฉินขณะพักที่เตียง',
       bedId: activeBed?.payload?.bedId || null,
@@ -1386,6 +1392,42 @@ export default function StudentPortal({
         </div>
       )}
       </div>
+
+      {/* Custom Emergency Confirm Modal */}
+      {emergencyConfirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-sm p-4">
+          <div className={`w-full max-w-sm rounded-3xl border p-6 space-y-4 shadow-2xl ${theme.modalBg || theme.card}`}>
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-2xl bg-rose-500/15 text-rose-600 shrink-0">
+                <Siren size={24} />
+              </div>
+              <div>
+                <h4 className={`font-bold text-base ${theme.heading}`}>ยืนยันแจ้งเหตุฉุกเฉิน</h4>
+                <p className={`text-xs mt-0.5 ${theme.subText}`}>ส่งสัญญาณเรียกเจ้าหน้าที่ห้องพยาบาลมาดูแลทันที</p>
+              </div>
+            </div>
+            <p className={`text-xs leading-relaxed ${theme.subText}`}>
+              ระบบจะส่งเสียงแจ้งเตือนและอีเมลด่วนไปยังเจ้าหน้าที่ห้องพยาบาลทันที หากมีอาการรุนแรงหรือหมดสติกรุณาโทร <strong>{EMERGENCY_HOTLINE}</strong>
+            </p>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setEmergencyConfirmOpen(false)}
+                className={`min-h-[42px] px-4 py-2 rounded-xl border text-xs font-bold ${theme.cardInner}`}
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={confirmSendEmergency}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-md"
+              >
+                ยืนยันเรียกทันที
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
