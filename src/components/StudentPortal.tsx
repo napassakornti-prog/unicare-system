@@ -3,6 +3,7 @@ import {
   BedDouble, Pill, ShieldAlert, Siren, Clock, CheckCircle2, Plus, Minus,
   AlertTriangle, Send, Trash2, Activity, XCircle, Wifi, RefreshCw, ArrowRight,
   Phone, MapPin, ClipboardList, Building2, HeartHandshake, Copy, Calendar, PhoneCall, Lock,
+  Home, ArrowLeft, X, GraduationCap,
 } from 'lucide-react';
 import { checkDrugAllergy, DRUG_FAMILY_OPTIONS } from '../ai';
 import { Req, REQ_STATUS } from '../requests';
@@ -130,7 +131,7 @@ function RequestCard({ r, theme }: { r: Req; theme: any; key?: string }) {
 const zoneOf = (name: string) => (name.includes('หญิง') ? 'โซนหญิง' : name.includes('ชาย') ? 'โซนชาย' : name.includes('สำรอง') ? 'เตียงสำรองฉุกเฉิน' : 'ห้องพักฟื้นทั่วไป');
 
 export default function StudentPortal({
-  user, theme, beds, medicines, myRequests, bookedBedSlots = [], onCreate, onRefresh, addToast,
+  user, theme, beds, medicines, myRequests, bookedBedSlots = [], onCreate, onRefresh, mobileMenuOpen = false, onCloseMobileMenu, addToast,
 }: {
   user: AuthUser;
   theme: any;
@@ -140,11 +141,20 @@ export default function StudentPortal({
   bookedBedSlots?: { bedId: string; bookingDate: string; timeSlot: string }[];
   onCreate: (type: Req['type'], payload: any) => Promise<void>;
   onRefresh?: () => Promise<void> | void;
+  mobileMenuOpen?: boolean;
+  onCloseMobileMenu?: () => void;
   addToast: Function;
 }) {
   const [tab, setTab] = useState('bed');
+  const [mobileView, setMobileView] = useState<'home' | 'bed' | 'medicine' | 'mental' | 'allergy' | 'history'>('home');
   const [historyFilter, setHistoryFilter] = useState<'all' | 'active' | 'bed' | 'medicine' | 'mental' | 'allergy' | 'emergency'>('all');
   const [refreshing, setRefreshing] = useState(false);
+
+  const selectSection = (id: 'home' | 'bed' | 'medicine' | 'mental' | 'allergy' | 'history') => {
+    setMobileView(id);
+    if (id !== 'home') setTab(id);
+    onCloseMobileMenu?.();
+  };
 
   const handleManualRefresh = async () => {
     if (!onRefresh || refreshing) return;
@@ -326,6 +336,91 @@ export default function StudentPortal({
 
   return (
     <div className="max-w-7xl mx-auto space-y-5">
+      {/* ===== Mobile Slide-Out Sidebar Drawer (ซ้ายมือ เฉพาะมือถือ < 768px) ===== */}
+      {mobileMenuOpen && (
+        <div className="md:hidden fixed inset-0 z-50 flex">
+          <div
+            className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
+            onClick={() => onCloseMobileMenu?.()}
+          />
+          <aside className={`relative z-10 w-72 max-w-[82vw] h-full flex flex-col border-r shadow-2xl ${theme.sidebar || theme.card}`}>
+            <div className="h-16 px-4 border-b border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-teal-600 to-sky-500 flex items-center justify-center text-white shadow-md">
+                  <GraduationCap size={19} />
+                </div>
+                <div className="leading-tight">
+                  <p className={`font-black text-sm ${theme.heading}`}>KSUCare</p>
+                  <p className={`text-[10px] ${theme.subText}`}>เมนูบริการห้องพยาบาล</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onCloseMobileMenu?.()}
+                className={`p-2 rounded-xl hover:bg-slate-500/10 ${theme.subText}`}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-3.5 border-b border-slate-200/70 dark:border-slate-800 flex items-center gap-3">
+              {user.avatar ? (
+                <img src={user.avatar} alt="" className="w-10 h-10 rounded-full object-cover shrink-0" referrerPolicy="no-referrer" />
+              ) : (
+                <div className="w-10 h-10 rounded-full bg-teal-600 text-white flex items-center justify-center text-sm font-bold shrink-0">
+                  {user.name.charAt(0)}
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className={`text-xs font-bold truncate ${theme.heading}`}>{user.name}</p>
+                <p className={`text-[10px] truncate ${theme.subText}`}>{getRoleLabel(user.userType)} • {user.email}</p>
+              </div>
+            </div>
+
+            <nav className="flex-1 overflow-y-auto p-3 space-y-1.5">
+              {[
+                { id: 'home' as const, label: 'หน้าแรก (โปรไฟล์ & ฉุกเฉิน)', icon: Home },
+                ...TABS.map(t => ({ ...t, id: t.id as 'bed' | 'medicine' | 'mental' | 'allergy' | 'history' })),
+              ].map(item => {
+                const Icon = item.icon;
+                const active = mobileView === item.id;
+                const showBadge = item.id === 'history' && (pendingCount > 0 || myRequests.length > 0);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => selectSection(item.id)}
+                    className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition-all ${
+                      active
+                        ? 'bg-teal-600 text-white shadow-md shadow-teal-600/20'
+                        : `${theme.subText} hover:bg-teal-500/10 hover:text-teal-600 dark:hover:text-teal-300`
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon size={16} className="shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {showBadge && (
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                        active ? 'bg-white text-teal-700' : pendingCount > 0 ? 'bg-amber-500 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}>
+                        {pendingCount > 0 ? pendingCount : myRequests.length}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className={`p-3.5 border-t border-slate-200/70 dark:border-slate-800 text-[11px] ${theme.subText}`}>
+              เวลาทำการ: 08:30 - 16:30 น. (จ.-ศ.)
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* ===== ภาพรวมหน้าแรก (แสดงตลอดบน Desktop / บน Mobile แสดงเฉพาะหน้าแรก) ===== */}
+      <div className={mobileView === 'home' ? 'space-y-5' : 'hidden md:block space-y-5'}>
       {/* ===== แถวบน: บัตรสุขภาพดิจิทัล (7 cols) + สถานะห้องพยาบาล & ข้อมูลติดต่อ (5 cols) ===== */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-7 relative overflow-hidden rounded-3xl p-5 sm:p-6 text-white shadow-xl shadow-teal-900/20 bg-gradient-to-br from-teal-900 via-teal-700 to-sky-500 flex flex-col justify-between">
@@ -522,7 +617,7 @@ export default function StudentPortal({
               type="button"
               onClick={() => {
                 setHistoryFilter(activeRequests.length > 0 ? 'active' : 'all');
-                setTab('history');
+                selectSection('history');
               }}
               className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
             >
@@ -533,8 +628,45 @@ export default function StudentPortal({
         </div>
       )}
 
-      {/* ===== แถบเมนูบริการออนไลน์ (4 แท็บชัดเจน ตัดปุ่มซ้ำซ้อนออก) ===== */}
-      <div className={`p-1.5 rounded-2xl border flex gap-1.5 overflow-x-auto ${theme.card}`}>
+      {/* ===== ปุ่มลัดเลือกบริการบนหน้าแรก (เฉพาะมือถือ) ===== */}
+      <div className="md:hidden grid grid-cols-2 gap-2.5">
+        {TABS.filter(t => t.id !== 'history').map(t => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => selectSection(t.id as any)}
+              className={`p-3.5 rounded-2xl border text-left flex items-center gap-2.5 transition-all active:scale-[0.98] ${theme.card}`}
+            >
+              <span className="p-2 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 shrink-0">
+                <Icon size={17} />
+              </span>
+              <span className={`text-xs font-bold leading-tight ${theme.heading}`}>{t.label}</span>
+            </button>
+          );
+        })}
+      </div>
+      </div>
+
+      {/* ===== แถบหัวข้อย่อยบนมือถือเมื่อเข้าเมนูบริการ (พร้อมปุ่มกลับหน้าแรก) ===== */}
+      {mobileView !== 'home' && (
+        <div className={`md:hidden p-3 rounded-2xl border flex items-center justify-between gap-2 ${theme.card}`}>
+          <button
+            type="button"
+            onClick={() => selectSection('home')}
+            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-teal-500/10 text-teal-700 dark:text-teal-300 text-xs font-bold flex items-center gap-1.5"
+          >
+            <ArrowLeft size={14} /> หน้าแรก
+          </button>
+          <span className={`text-xs font-bold truncate ${theme.heading}`}>
+            {TABS.find(t => t.id === mobileView)?.label}
+          </span>
+        </div>
+      )}
+
+      {/* ===== แถบเมนูบริการออนไลน์ (แสดงเฉพาะ Desktop >= 768px) ===== */}
+      <div className={`hidden md:flex p-1.5 rounded-2xl border gap-1.5 overflow-x-auto ${theme.card}`}>
         {TABS.map(t => {
           const Icon = t.icon;
           const active = tab === t.id;
@@ -561,6 +693,8 @@ export default function StudentPortal({
         })}
       </div>
 
+      {/* ===== เนื้อหาแต่ละแท็บ (บนมือถือซ่อนเมื่ออยู่หน้า home / บนเดสก์ท็อปแสดงตลอด) ===== */}
+      <div className={mobileView === 'home' ? 'hidden md:block' : ''}>
       {/* ---------- แท็บ 1: จองเตียงพักฟื้น ---------- */}
       {tab === 'bed' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -1251,6 +1385,7 @@ export default function StudentPortal({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

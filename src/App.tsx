@@ -78,6 +78,7 @@ export default function App() {
     return typeof window !== 'undefined' && window.innerWidth < 1024;
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [portalMobileMenuOpen, setPortalMobileMenuOpen] = useState(false);
   useEffect(() => {
     try {
       localStorage.setItem('unicare_sidebar_collapsed', sidebarCollapsed ? '1' : '0');
@@ -1319,7 +1320,17 @@ export default function App() {
     return (
       <div className={`min-h-screen flex flex-col transition-colors duration-300 ${theme.bg}`}>
         <header className={`h-16 border-b px-4 sm:px-6 lg:px-8 flex items-center justify-between backdrop-blur-md ${theme.header}`}>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => setPortalMobileMenuOpen(true)}
+              aria-label="เปิดเมนูบริการ"
+              className={`md:hidden w-10 h-10 rounded-xl border flex items-center justify-center transition-all ${
+                darkMode ? 'bg-slate-900 border-slate-800 text-slate-200' : 'bg-white border-slate-200 text-slate-700'
+              }`}
+            >
+              <Menu size={19} />
+            </button>
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-teal-600 to-sky-500 flex items-center justify-center text-white shadow-md">
               <GraduationCap size={20} />
             </div>
@@ -1372,6 +1383,8 @@ export default function App() {
               .filter(s => s.bedId && s.bookingDate && s.timeSlot)}
             onCreate={handleCreateRequest}
             onRefresh={refreshRequests}
+            mobileMenuOpen={portalMobileMenuOpen}
+            onCloseMobileMenu={() => setPortalMobileMenuOpen(false)}
             addToast={addToast}
           />
         </main>
