@@ -451,6 +451,13 @@ export async function pushStudents(students: any[]): Promise<boolean> {
   } catch { return false; }
 }
 
+export const sortVisitsDesc = (a: any, b: any) => {
+  const na = parseInt(String(a?.id || '').replace(/\D/g, ''), 10) || 0;
+  const nb = parseInt(String(b?.id || '').replace(/\D/g, ''), 10) || 0;
+  if (nb !== na) return nb - na;
+  return String(b?.createdAt || '').localeCompare(String(a?.createdAt || ''));
+};
+
 export async function fetchVisits(): Promise<any[] | null> {
   const sb = getSupabase();
   if (!sb) return null;
@@ -476,7 +483,7 @@ export async function fetchVisits(): Promise<any[] | null> {
       bedId: v.bed_id || null,
       allergies: Array.isArray(v.allergies) ? v.allergies : [],
       allergyReaction: v.allergy_reaction || '',
-    }));
+    })).sort(sortVisitsDesc);
   } catch { return null; }
 }
 

@@ -24,7 +24,7 @@ import {
   testSupabaseConnection,
   syncLocalToSupabase, SUPABASE_SCHEMA_SQL,
   pushBeds, pushMedicines, fetchBeds, fetchMedicines,
-  fetchVisits, pushVisits, fetchStudents, pushStudents, clearRemoteVisitsAndStudents,
+  fetchVisits, pushVisits, sortVisitsDesc, fetchStudents, pushStudents, clearRemoteVisitsAndStudents,
   addRemoteStaffEmail, removeRemoteStaffEmail
 } from './supabase';
 import AiChat from './components/AiChat';
@@ -281,7 +281,7 @@ export default function App() {
           if (!initialClinicalSynced.current) {
             const remoteIds = new Set(remoteVisits.map((v: any) => v.id));
             const localOnly = visits.filter(v => !remoteIds.has(v.id));
-            const merged = [...localOnly, ...remoteVisits];
+            const merged = [...localOnly, ...remoteVisits].sort(sortVisitsDesc);
             skipNextVisitsPush.current = localOnly.length === 0;
             setVisits(merged);
             if (localOnly.length > 0) pushVisits(merged);
