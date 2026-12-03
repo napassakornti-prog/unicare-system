@@ -29,6 +29,7 @@ import Reports from './components/Reports';
 import StudentPortal from './components/StudentPortal';
 import LoginPage from './components/LoginPage';
 import RequestsAdmin from './components/RequestsAdmin';
+import CustomSelect from './components/CustomSelect';
 import { AuthUser, LoginRole, initAuth, signInWithGoogle, signOutUser, emailToId, getVisibleAdminEmails, getLocalAdminEmails, saveLocalAdminEmails, ALLOWED_DOMAIN, isAdminEmail, setSelectedLoginRole, getRoleLabel } from './auth';
 import { Req, REQ_STATUS, useRequests, createRequest, updateRequest, notifyRequestEmail } from './requests';
 
@@ -2300,17 +2301,13 @@ export default function App() {
                         </div>
                         <div>
                           <label className={`block text-xs font-semibold mb-1 ${theme.subText}`}>กรุ๊ปเลือด</label>
-                          <select 
+                          <CustomSelect
                             value={bloodGroup}
-                            onChange={(e) => setBloodGroup(e.target.value)}
+                            onChange={setBloodGroup}
+                            modalTitle="กรุ๊ปเลือด"
                             className={`w-full min-h-[42px] px-3 py-2 text-xs rounded-xl border ${theme.inputBg}`}
-                          >
-                            <option>ไม่ระบุ</option>
-                            <option>A</option>
-                            <option>B</option>
-                            <option>AB</option>
-                            <option>O</option>
-                          </select>
+                            options={['ไม่ระบุ', 'A', 'B', 'AB', 'O'].map(g => ({ value: g, label: g }))}
+                          />
                         </div>
                       </div>
 
@@ -2344,13 +2341,13 @@ export default function App() {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <label className={`block text-xs font-semibold mb-1 ${theme.subText}`}>คณะ / หน่วยงาน *</label>
-                          <select 
+                          <CustomSelect
                             value={faculty}
-                            onChange={(e) => setFaculty(e.target.value)}
+                            onChange={setFaculty}
+                            modalTitle="เลือกคณะ / หน่วยงาน"
                             className={`w-full min-h-[42px] px-3 py-2 text-xs rounded-xl border ${theme.inputBg}`}
-                          >
-                            {STANDARD_FACULTIES.map(fac => <option key={fac} value={fac}>{fac}</option>)}
-                          </select>
+                            options={STANDARD_FACULTIES.map(fac => ({ value: fac, label: fac }))}
+                          />
                           {faculty === 'อื่นๆ' && (
                             <input 
                               type="text" 
@@ -2378,17 +2375,13 @@ export default function App() {
                         {patientRole === 'นักศึกษา' && (
                           <div>
                             <label className={`block text-xs font-semibold mb-1 ${theme.subText}`}>ชั้นปี</label>
-                            <select 
+                            <CustomSelect
                               value={patientYear}
-                              onChange={(e) => setPatientYear(e.target.value)}
+                              onChange={setPatientYear}
+                              modalTitle="เลือกชั้นปี"
                               className={`w-full min-h-[42px] px-3 py-2 text-xs rounded-xl border ${theme.inputBg}`}
-                            >
-                              <option>ชั้นปีที่ 1</option>
-                              <option>ชั้นปีที่ 2</option>
-                              <option>ชั้นปีที่ 3</option>
-                              <option>ชั้นปีที่ 4</option>
-                              <option>ชั้นปีที่ 5 ขึ้นไป / บัณฑิตศึกษา</option>
-                            </select>
+                              options={['ชั้นปีที่ 1', 'ชั้นปีที่ 2', 'ชั้นปีที่ 3', 'ชั้นปีที่ 4', 'ชั้นปีที่ 5 ขึ้นไป / บัณฑิตศึกษา'].map(y => ({ value: y, label: y }))}
+                            />
                           </div>
                         )}
                         <div className={patientRole !== 'นักศึกษา' ? 'sm:col-span-2' : ''}>
@@ -2571,41 +2564,47 @@ export default function App() {
                       </div>
 
                       <div className="flex flex-col sm:flex-row gap-2">
-                        <select
-                          value={dispenseMedId}
-                          onChange={(e) => setDispenseMedId(e.target.value)}
-                          className={`flex-1 min-w-0 min-h-[42px] px-3 py-2 text-xs rounded-xl border ${theme.inputBg}`}
-                        >
-                          <option value="">-- เลือกยา / เวชภัณฑ์ --</option>
-                          {MEDICINE_CATEGORIES.map(cat => {
-                            const items = medicines.filter(m => m.category === cat);
-                            if (items.length === 0) return null;
-                            return (
-                              <optgroup key={cat} label={cat}>
-                                {items.map(m => {
+                        <div className="flex-1 min-w-0">
+                          <CustomSelect
+                            value={dispenseMedId}
+                            onChange={setDispenseMedId}
+                            placeholder="-- เลือกยา / เวชภัณฑ์ --"
+                            modalTitle="เลือกยา / เวชภัณฑ์"
+                            searchable
+                            className={`w-full min-h-[42px] px-3 py-2 text-xs rounded-xl border ${theme.inputBg}`}
+                            options={[
+                              { value: '', label: '-- เลือกยา / เวชภัณฑ์ --' },
+                              ...MEDICINE_CATEGORIES.flatMap(cat =>
+                                medicines.filter(m => m.category === cat).map(m => {
                                   const risk = checkDrugAllergy(m.name + ' ' + (m.en || ''), patientAllergies);
-                                  return (
-                                    <option key={m.id} value={m.id} disabled={m.stock <= 0}>
-                                      {risk ? '[แพ้ยา] ' : ''}{m.name} (คงเหลือ {m.stock} {m.unit})
-                                    </option>
-                                  );
-                                })}
-                              </optgroup>
-                            );
-                          })}
-                          {medicines.some(m => !MEDICINE_CATEGORIES.includes(m.category)) && (
-                            <optgroup label="อื่นๆ">
-                              {medicines.filter(m => !MEDICINE_CATEGORIES.includes(m.category)).map(m => {
+                                  const out = m.stock <= 0;
+                                  return {
+                                    value: m.id,
+                                    label: m.name,
+                                    subLabel: m.en || undefined,
+                                    group: cat,
+                                    disabled: out,
+                                    badge: risk ? 'แพ้ยา' : out ? 'หมด' : `คงเหลือ ${m.stock} ${m.unit}`,
+                                    badgeTone: (risk ? 'rose' : out ? 'slate' : 'emerald') as 'rose' | 'slate' | 'emerald',
+                                  };
+                                })
+                              ),
+                              ...medicines.filter(m => !MEDICINE_CATEGORIES.includes(m.category)).map(m => {
                                 const risk = checkDrugAllergy(m.name + ' ' + (m.en || ''), patientAllergies);
-                                return (
-                                  <option key={m.id} value={m.id} disabled={m.stock <= 0}>
-                                    {risk ? '[แพ้ยา] ' : ''}{m.name} (คงเหลือ {m.stock} {m.unit})
-                                  </option>
-                                );
-                              })}
-                            </optgroup>
-                          )}
-                        </select>
+                                const out = m.stock <= 0;
+                                return {
+                                  value: m.id,
+                                  label: m.name,
+                                  subLabel: m.en || undefined,
+                                  group: 'อื่นๆ',
+                                  disabled: out,
+                                  badge: risk ? 'แพ้ยา' : out ? 'หมด' : `คงเหลือ ${m.stock} ${m.unit}`,
+                                  badgeTone: (risk ? 'rose' : out ? 'slate' : 'emerald') as 'rose' | 'slate' | 'emerald',
+                                };
+                              }),
+                            ]}
+                          />
+                        </div>
                         <div className="flex gap-2">
                           <input
                             type="number" min={1} value={dispenseQty}
@@ -3204,23 +3203,27 @@ export default function App() {
                     />
                   </div>
                   <div className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:flex gap-2">
-                    <select
+                    <CustomSelect
                       value={invCategory}
-                      onChange={e => setInvCategory(e.target.value)}
-                      className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs outline-none ${theme.inputBg}`}
-                    >
-                      <option value="ทั้งหมด">ทุกหมวดหมู่</option>
-                      {MEDICINE_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                    </select>
-                    <select
+                      onChange={setInvCategory}
+                      modalTitle="กรองตามหมวดหมู่"
+                      className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs ${theme.inputBg}`}
+                      options={[
+                        { value: 'ทั้งหมด', label: 'ทุกหมวดหมู่' },
+                        ...MEDICINE_CATEGORIES.map(c => ({ value: c, label: c })),
+                      ]}
+                    />
+                    <CustomSelect
                       value={invFilter}
-                      onChange={e => setInvFilter(e.target.value as any)}
-                      className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs outline-none ${theme.inputBg}`}
-                    >
-                      <option value="all">แสดงทุกสถานะ</option>
-                      <option value="low">เฉพาะยาที่ต้องเติม</option>
-                      <option value="expiring">เฉพาะยาใกล้หมดอายุ</option>
-                    </select>
+                      onChange={val => setInvFilter(val as any)}
+                      modalTitle="กรองตามสถานะ"
+                      className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs ${theme.inputBg}`}
+                      options={[
+                        { value: 'all', label: 'แสดงทุกสถานะ' },
+                        { value: 'low', label: 'เฉพาะยาที่ต้องเติม' },
+                        { value: 'expiring', label: 'เฉพาะยาใกล้หมดอายุ' },
+                      ]}
+                    />
                   </div>
                 </div>
 
@@ -3419,17 +3422,23 @@ export default function App() {
                       <div className="grid grid-cols-2 gap-3">
                         <div>
                           <label className="text-xs font-semibold">หมวดหมู่</label>
-                          <select value={newMed.category} onChange={e => setNewMed({ ...newMed, category: e.target.value })}
-                            className={`mt-1 w-full px-3 py-2 rounded-xl border text-xs outline-none ${theme.inputBg}`}>
-                            {MEDICINE_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                          </select>
+                          <CustomSelect
+                            value={newMed.category}
+                            onChange={val => setNewMed({ ...newMed, category: val })}
+                            modalTitle="เลือกหมวดหมู่"
+                            className={`mt-1 w-full px-3 py-2 rounded-xl border text-xs ${theme.inputBg}`}
+                            options={MEDICINE_CATEGORIES.map(c => ({ value: c, label: c }))}
+                          />
                         </div>
                         <div>
                           <label className="text-xs font-semibold">หน่วยนับ</label>
-                          <select value={newMed.unit} onChange={e => setNewMed({ ...newMed, unit: e.target.value })}
-                            className={`mt-1 w-full px-3 py-2 rounded-xl border text-xs outline-none ${theme.inputBg}`}>
-                            {MEDICINE_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
-                          </select>
+                          <CustomSelect
+                            value={newMed.unit}
+                            onChange={val => setNewMed({ ...newMed, unit: val })}
+                            modalTitle="เลือกหน่วยนับ"
+                            className={`mt-1 w-full px-3 py-2 rounded-xl border text-xs ${theme.inputBg}`}
+                            options={MEDICINE_UNITS.map(u => ({ value: u, label: u }))}
+                          />
                         </div>
                       </div>
                       <div className="grid grid-cols-2 gap-3">
@@ -4463,13 +4472,13 @@ export default function App() {
 
                 <div>
                   <label className={`block font-semibold mb-1 ${theme.heading}`}>กลุ่มยา (ตรวจการแพ้ยาข้ามกลุ่ม)</label>
-                  <select
+                  <CustomSelect
                     value={newAllergyData.drugFamily}
-                    onChange={(e) => setNewAllergyData({ ...newAllergyData, drugFamily: e.target.value })}
+                    onChange={val => setNewAllergyData({ ...newAllergyData, drugFamily: val })}
+                    modalTitle="เลือกกลุ่มยา"
                     className={`w-full p-2.5 rounded-xl border ${theme.inputBg}`}
-                  >
-                    {DRUG_FAMILY_OPTIONS.map(f => <option key={f} value={f}>{f}</option>)}
-                  </select>
+                    options={DRUG_FAMILY_OPTIONS.map(f => ({ value: f, label: f }))}
+                  />
                 </div>
 
                 <div>
@@ -4484,15 +4493,17 @@ export default function App() {
 
                 <div>
                   <label className={`block font-semibold mb-1 ${theme.heading}`}>ระดับความรุนแรง</label>
-                  <select 
+                  <CustomSelect
                     value={newAllergyData.severity}
-                    onChange={(e) => setNewAllergyData({ ...newAllergyData, severity: e.target.value })}
+                    onChange={val => setNewAllergyData({ ...newAllergyData, severity: val })}
+                    modalTitle="ระดับความรุนแรง"
                     className={`w-full p-2.5 rounded-xl border ${theme.inputBg}`}
-                  >
-                    <option value="รุนแรงมาก (Anaphylaxis Risk)">รุนแรงมาก (Anaphylaxis Risk)</option>
-                    <option value="ปานกลาง (มีผื่นลมพิษ)">ปานกลาง (มีผื่นลมพิษ)</option>
-                    <option value="เล็กน้อย (คลื่นไส้ มึนหัว)">เล็กน้อย (คลื่นไส้ มึนหัว)</option>
-                  </select>
+                    options={[
+                      { value: 'รุนแรงมาก (Anaphylaxis Risk)', label: 'รุนแรงมาก (Anaphylaxis Risk)' },
+                      { value: 'ปานกลาง (มีผื่นลมพิษ)', label: 'ปานกลาง (มีผื่นลมพิษ)' },
+                      { value: 'เล็กน้อย (คลื่นไส้ มึนหัว)', label: 'เล็กน้อย (คลื่นไส้ มึนหัว)' },
+                    ]}
+                  />
                 </div>
 
                 <div className="pt-4 flex justify-end gap-2">

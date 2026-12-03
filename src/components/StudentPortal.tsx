@@ -8,6 +8,7 @@ import { checkDrugAllergy, DRUG_FAMILY_OPTIONS } from '../ai';
 import { Req, REQ_STATUS } from '../requests';
 import { AuthUser, getRoleLabel } from '../auth';
 import { CLINIC_PHONE, EMERGENCY_HOTLINE, MEDICINE_CATEGORIES, SERVICE_TIME_SLOTS, STANDARD_FACULTIES } from '../data';
+import CustomSelect from './CustomSelect';
 
 const SEVERITIES = ['รุนแรงมาก (Anaphylaxis Risk)', 'ปานกลาง (มีผื่นลมพิษ)', 'เล็กน้อย (คลื่นไส้ มึนหัว)'];
 
@@ -518,15 +519,13 @@ export default function StudentPortal({
                     <label className="text-xs font-semibold flex items-center gap-1.5">
                       <Clock size={13} className="text-teal-600" /> ช่วงเวลาที่เข้ารับบริการ *
                     </label>
-                    <select
+                    <CustomSelect
                       value={bedTimeSlot}
-                      onChange={e => setBedTimeSlot(e.target.value)}
+                      onChange={setBedTimeSlot}
+                      modalTitle="ช่วงเวลาที่เข้ารับบริการ"
                       className={`mt-1.5 ${inputCls}`}
-                    >
-                      {SERVICE_TIME_SLOTS.map(slot => (
-                        <option key={slot} value={slot}>{slot}</option>
-                      ))}
-                    </select>
+                      options={SERVICE_TIME_SLOTS.map(slot => ({ value: slot, label: slot }))}
+                    />
                   </div>
                 </div>
                 {bedDate && bedDate < todayIso && (
@@ -539,10 +538,16 @@ export default function StudentPortal({
                 </div>
                 <div>
                   <label className="text-xs font-semibold">เตียงที่ต้องการ (ถ้ามี)</label>
-                  <select value={preferredBed} onChange={e => setPreferredBed(e.target.value)} className={`mt-1.5 ${inputCls}`}>
-                    <option value="">ให้เจ้าหน้าที่เลือกให้</option>
-                    {freeBeds.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-                  </select>
+                  <CustomSelect
+                    value={preferredBed}
+                    onChange={setPreferredBed}
+                    modalTitle="เลือกเตียงที่ต้องการ"
+                    className={`mt-1.5 ${inputCls}`}
+                    options={[
+                      { value: '', label: 'ให้เจ้าหน้าที่เลือกให้' },
+                      ...freeBeds.map(b => ({ value: b.id, label: b.name, badge: 'ว่าง', badgeTone: 'emerald' as const })),
+                    ]}
+                  />
                 </div>
                 {isSlotDuplicate && (
                   <p className="text-xs text-rose-600 font-semibold">เตียงที่เลือกถูกจองในช่วงวันและเวลานี้แล้ว กรุณาเลือกเตียงอื่นหรือช่วงเวลาอื่น</p>
@@ -655,15 +660,13 @@ export default function StudentPortal({
                   <label className="text-xs font-semibold flex items-center gap-1.5">
                     <Building2 size={13} className="text-teal-600" /> เลือกคณะ / หน่วยงาน *
                   </label>
-                  <select
+                  <CustomSelect
                     value={medDepartment}
-                    onChange={e => setMedDepartment(e.target.value)}
+                    onChange={setMedDepartment}
+                    modalTitle="เลือกคณะ / หน่วยงาน"
                     className={`mt-1.5 ${inputCls}`}
-                  >
-                    {STANDARD_FACULTIES.map(fac => (
-                      <option key={fac} value={fac}>{fac}</option>
-                    ))}
-                  </select>
+                    options={STANDARD_FACULTIES.map(fac => ({ value: fac, label: fac }))}
+                  />
                 </div>
               )}
             </div>
@@ -674,46 +677,50 @@ export default function StudentPortal({
                 <label className="text-xs font-semibold flex items-center gap-1.5">
                   <Pill size={13} className="text-teal-600" /> หมวดหมู่ยา / เวชภัณฑ์
                 </label>
-                <select
+                <CustomSelect
                   value={selectedMedCategory}
-                  onChange={e => { setSelectedMedCategory(e.target.value); setSelectedMedId(''); setSelectedMedQty(1); }}
+                  onChange={val => { setSelectedMedCategory(val); setSelectedMedId(''); setSelectedMedQty(1); }}
+                  modalTitle="หมวดหมู่ยา / เวชภัณฑ์"
                   className={`mt-1.5 ${inputCls}`}
-                >
-                  <option value="ทั้งหมด">ทุกหมวดหมู่ ({availableMedsByMode.length} รายการ)</option>
-                  {availableMedCategories.map(cat => (
-                    <option key={cat} value={cat}>{cat}</option>
-                  ))}
-                </select>
+                  options={[
+                    { value: 'ทั้งหมด', label: `ทุกหมวดหมู่ (${availableMedsByMode.length} รายการ)` },
+                    ...availableMedCategories.map(cat => ({ value: cat, label: cat })),
+                  ]}
+                />
               </div>
 
               <div>
                 <label className="text-xs font-semibold flex items-center gap-1.5">
                   <Pill size={13} className="text-teal-600" /> เลือกยา / เวชภัณฑ์ *
                 </label>
-                <select
+                <CustomSelect
                   value={selectedMedId}
-                  onChange={e => { setSelectedMedId(e.target.value); setSelectedMedQty(1); }}
+                  onChange={val => { setSelectedMedId(val); setSelectedMedQty(1); }}
+                  placeholder="-- เลือกยา / เวชภัณฑ์ --"
+                  modalTitle="เลือกยา / เวชภัณฑ์"
+                  searchable
                   className={`mt-1.5 ${inputCls}`}
-                >
-                  <option value="">-- เลือกยา / เวชภัณฑ์ --</option>
-                  {(selectedMedCategory === 'ทั้งหมด' ? availableMedCategories : [selectedMedCategory]).map(cat => {
-                    const groupItems = filteredMeds.filter(m => m.category === cat);
-                    if (groupItems.length === 0) return null;
-                    return (
-                      <optgroup key={cat} label={cat}>
-                        {groupItems.map(m => {
+                  options={[
+                    { value: '', label: '-- เลือกยา / เวชภัณฑ์ --' },
+                    ...(selectedMedCategory === 'ทั้งหมด' ? availableMedCategories : [selectedMedCategory]).flatMap(cat =>
+                      filteredMeds
+                        .filter(m => m.category === cat)
+                        .map(m => {
                           const out = m.stock <= 0;
                           const warn = medRequestMode === 'personal' ? checkDrugAllergy(m.name + ' ' + (m.en || ''), myAllergies) : null;
-                          return (
-                            <option key={m.id} value={m.id} disabled={out || !!warn}>
-                              {warn ? '[แพ้ยา] ' : out ? '[หมด] ' : ''}{m.name} (คงเหลือ {m.stock} {m.unit})
-                            </option>
-                          );
-                        })}
-                      </optgroup>
-                    );
-                  })}
-                </select>
+                          return {
+                            value: m.id,
+                            label: m.name,
+                            subLabel: m.en || undefined,
+                            group: cat,
+                            disabled: out || !!warn,
+                            badge: warn ? 'แพ้ยา' : out ? 'หมด' : `คงเหลือ ${m.stock} ${m.unit}`,
+                            badgeTone: (warn ? 'rose' : out ? 'slate' : 'emerald') as 'rose' | 'slate' | 'emerald',
+                          };
+                        })
+                    ),
+                  ]}
+                />
               </div>
 
               {selectedMedObj && (
@@ -926,15 +933,13 @@ export default function StudentPortal({
                     <label className="text-xs font-semibold flex items-center gap-1.5">
                       <Clock size={13} className="text-teal-600" /> ห้วงเวลาที่สะดวก *
                     </label>
-                    <select
+                    <CustomSelect
                       value={mentalTimeSlot}
-                      onChange={e => setMentalTimeSlot(e.target.value)}
+                      onChange={setMentalTimeSlot}
+                      modalTitle="ห้วงเวลาที่สะดวก"
                       className={`mt-1.5 ${inputCls}`}
-                    >
-                      {SERVICE_TIME_SLOTS.map(slot => (
-                        <option key={slot} value={slot}>{slot}</option>
-                      ))}
-                    </select>
+                      options={SERVICE_TIME_SLOTS.map(slot => ({ value: slot, label: slot }))}
+                    />
                   </div>
                 </div>
                 {mentalDate && mentalDate < todayIso && (
@@ -1028,9 +1033,13 @@ export default function StudentPortal({
               </div>
               <div>
                 <label className="text-xs font-semibold">กลุ่มยา (ถ้าทราบ)</label>
-                <select value={form.drugFamily} onChange={e => setForm({ ...form, drugFamily: e.target.value })} className={`mt-1.5 ${inputCls}`}>
-                  {DRUG_FAMILY_OPTIONS.map(f => <option key={f} value={f}>{f}</option>)}
-                </select>
+                <CustomSelect
+                  value={form.drugFamily}
+                  onChange={val => setForm({ ...form, drugFamily: val })}
+                  modalTitle="เลือกกลุ่มยา"
+                  className={`mt-1.5 ${inputCls}`}
+                  options={DRUG_FAMILY_OPTIONS.map(f => ({ value: f, label: f }))}
+                />
               </div>
               <div>
                 <label className="text-xs font-semibold">อาการที่เกิดเมื่อแพ้</label>
@@ -1039,9 +1048,13 @@ export default function StudentPortal({
               </div>
               <div>
                 <label className="text-xs font-semibold">ระดับความรุนแรง</label>
-                <select value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })} className={`mt-1.5 ${inputCls}`}>
-                  {SEVERITIES.map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
+                <CustomSelect
+                  value={form.severity}
+                  onChange={val => setForm({ ...form, severity: val })}
+                  modalTitle="ระดับความรุนแรง"
+                  className={`mt-1.5 ${inputCls}`}
+                  options={SEVERITIES.map(s => ({ value: s, label: s }))}
+                />
               </div>
               <button className={primaryBtn}><Send size={15} /> บันทึกประวัติแพ้ยา</button>
             </form>

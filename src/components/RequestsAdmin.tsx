@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Bed, Pill, ShieldAlert, Siren, Inbox, Clock, CheckCircle2, HeartHandshake, Calendar, Building2, Lock } from 'lucide-react';
 import { checkDrugAllergy } from '../ai';
 import { Req, REQ_STATUS } from '../requests';
+import CustomSelect from './CustomSelect';
 
 const FILTERS = [
   { id: 'all', label: 'ทั้งหมด' },
@@ -277,14 +278,16 @@ export default function RequestsAdmin({
                   <div className="flex flex-wrap items-center gap-2">
                     {r.type === 'bed' && pending && (
                       <>
-                        <select
-                          value={bedChoice[r.id] ?? (freeBeds.find(b => b.id === p.preferredBedId)?.id || freeBeds[0]?.id || '')}
-                          onChange={e => setBedChoice({ ...bedChoice, [r.id]: e.target.value })}
-                          className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs ${theme.inputBg}`}
-                        >
-                          {freeBeds.length === 0 && <option value="">ไม่มีเตียงว่าง</option>}
-                          {freeBeds.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-                        </select>
+                        <div className="min-w-[180px] flex-1 sm:flex-initial">
+                          <CustomSelect
+                            value={bedChoice[r.id] ?? (freeBeds.find(b => b.id === p.preferredBedId)?.id || freeBeds[0]?.id || '')}
+                            onChange={val => setBedChoice({ ...bedChoice, [r.id]: val })}
+                            modalTitle="เลือกเตียงพักฟื้น"
+                            placeholder="ไม่มีเตียงว่าง"
+                            className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs ${theme.inputBg}`}
+                            options={freeBeds.length === 0 ? [{ value: '', label: 'ไม่มีเตียงว่าง', disabled: true }] : freeBeds.map(b => ({ value: b.id, label: b.name, badge: 'ว่าง', badgeTone: 'emerald' as const }))}
+                          />
+                        </div>
                         <button
                           disabled={freeBeds.length === 0}
                           onClick={() => onApproveBed(r, bedChoice[r.id] ?? (freeBeds.find(b => b.id === p.preferredBedId)?.id || freeBeds[0]?.id))}
