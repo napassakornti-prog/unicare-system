@@ -30,7 +30,7 @@ import StudentPortal from './components/StudentPortal';
 import LoginPage from './components/LoginPage';
 import RequestsAdmin from './components/RequestsAdmin';
 import { AuthUser, LoginRole, initAuth, signInWithGoogle, signOutUser, emailToId, getVisibleAdminEmails, getLocalAdminEmails, saveLocalAdminEmails, ALLOWED_DOMAIN, isAdminEmail, setSelectedLoginRole, getRoleLabel } from './auth';
-import { Req, REQ_STATUS, useRequests, createRequest, updateRequest } from './requests';
+import { Req, REQ_STATUS, useRequests, createRequest, updateRequest, notifyRequestEmail } from './requests';
 
 // เสียงเตือนเมื่อมีการเรียกฉุกเฉิน
 const playAlarm = () => {
@@ -310,7 +310,9 @@ export default function App() {
       ...b, status: 'occupied', studentId: emailToId(r.email), studentName: r.name,
       symptom: r.payload?.symptom || '-', timeIn: nowTime(), requestId: r.id,
     } : b));
-    await updateRequest(r.id, { status: REQ_STATUS.APPROVED, payload: { ...r.payload, bedId, bedName: bed.name } });
+    const nextPayload = { ...r.payload, bedId, bedName: bed.name };
+    await updateRequest(r.id, { status: REQ_STATUS.APPROVED, payload: nextPayload });
+    notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.APPROVED, payload: nextPayload });
     refreshRequests();
     addToast('อนุมัติการจองเตียง', `จัด ${bed.name} ให้ ${r.name} แล้ว`);
   };
@@ -443,6 +445,7 @@ export default function App() {
       } : b));
     }
     await updateRequest(r.id, { status: REQ_STATUS.DONE });
+    notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.DONE });
     recordVisitFromRequest(r, 'รักษาแล้ว (จำหน่ายจากเตียง)', bedId || null);
     refreshRequests();
     addToast('จำหน่ายผู้ป่วยแล้ว', `${r.payload?.bedName || 'เตียง'} ว่างพร้อมใช้งาน • บันทึกเข้าแดชบอร์ดและประวัติการรักษาแล้ว`);
@@ -470,7 +473,9 @@ export default function App() {
       const stock = m.stock - it.qty;
       return { ...m, stock, status: getStockStatus({ stock, min: m.min }) };
     }));
-    await updateRequest(r.id, { status: REQ_STATUS.APPROVED, adminNote: 'อนุมัติแล้ว กรุณารับยาที่ห้องพยาบาล' });
+    const adminNote = 'อนุมัติแล้ว กรุณารับยาที่ห้องพยาบาล';
+    await updateRequest(r.id, { status: REQ_STATUS.APPROVED, adminNote });
+    notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.APPROVED, adminNote });
     refreshRequests();
     addToast('อนุมัติคำขอยา', `ตัดสต็อกยาให้ ${r.name} แล้ว`);
   };
@@ -498,18 +503,21 @@ export default function App() {
       }];
     });
     await updateRequest(r.id, { status: REQ_STATUS.APPROVED });
+    notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.APPROVED });
     refreshRequests();
     addToast('ยืนยันประวัติแพ้ยา', `บันทึก ${p.drugName} ของ ${r.name} เข้าระบบแล้ว`);
   };
 
   const rejectRequest = async (r: Req, note: string) => {
     await updateRequest(r.id, { status: REQ_STATUS.REJECTED, adminNote: note });
+    notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.REJECTED, adminNote: note });
     refreshRequests();
     addToast('ปฏิเสธคำขอแล้ว', r.name);
   };
 
   const setRequestStatus = async (r: Req, status: string) => {
     await updateRequest(r.id, { status });
+    notifyRequestEmail('status_updated', { ...r, status });
     if (status === REQ_STATUS.DONE) {
       recordVisitFromRequest(r);
       addToast('ดำเนินการเสร็จสิ้น', `บันทึกเคสของ ${r.name} เข้ารายการผู้รับบริการ (แดชบอร์ด & บันทึกการรักษา) แล้ว`);
@@ -939,7 +947,10 @@ export default function App() {
     if (targetBed.requestId) {
       const linkedReq = requests.find(r => r.id === targetBed.requestId);
       await updateRequest(targetBed.requestId, { status: REQ_STATUS.DONE });
-      if (linkedReq) recordVisitFromRequest(linkedReq, 'รักษาแล้ว (จำหน่ายจากเตียง)', bedId);
+      if (linkedReq) {
+        notifyRequestEmail('status_updated', { ...linkedReq, status: REQ_STATUS.DONE });
+        recordVisitFromRequest(linkedReq, 'รักษาแล้ว (จำหน่ายจากเตียง)', bedId);
+      }
       refreshRequests();
     }
     try { localStorage.setItem(DB_KEYS.BEDS, JSON.stringify(updated)); } catch {}

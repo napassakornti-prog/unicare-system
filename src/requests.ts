@@ -70,6 +70,15 @@ export async function listRequests(): Promise<Req[]> {
   return readLocal().sort(sortDesc);
 }
 
+export function notifyRequestEmail(event: 'created' | 'status_updated', request: Req): void {
+  if (typeof fetch === 'undefined') return;
+  fetch('/api/notify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event, request }),
+  }).catch(() => {});
+}
+
 export async function createRequest(input: { type: ReqType; email: string; name: string; role: string; payload: any }): Promise<Req> {
   const now = new Date().toISOString();
   const req: Req = {
@@ -87,6 +96,7 @@ export async function createRequest(input: { type: ReqType; email: string; name:
         throw new Error(error.message || 'ไม่สามารถส่งคำขอขึ้นคลาวด์ได้');
       }
       writeLocal([req, ...readLocal().filter(r => r.id !== req.id)]);
+      notifyRequestEmail('created', req);
       return req;
     } catch (err) {
       console.error('Failed to save request to Supabase:', err);
@@ -95,6 +105,7 @@ export async function createRequest(input: { type: ReqType; email: string; name:
     }
   }
   writeLocal([req, ...readLocal()]);
+  notifyRequestEmail('created', req);
   return req;
 }
 
