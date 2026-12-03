@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   BedDouble, Pill, ShieldAlert, Siren, Clock, CheckCircle2, Plus, Minus,
-  AlertTriangle, Send, Trash2, Activity, XCircle, Wifi,
+  AlertTriangle, Send, Trash2, Activity, XCircle, Wifi, RefreshCw, ArrowRight,
   Phone, MapPin, ClipboardList, Building2, HeartHandshake, Copy, Calendar, PhoneCall, Lock,
 } from 'lucide-react';
 import { checkDrugAllergy, DRUG_FAMILY_OPTIONS } from '../ai';
@@ -130,7 +130,7 @@ function RequestCard({ r, theme }: { r: Req; theme: any; key?: string }) {
 const zoneOf = (name: string) => (name.includes('หญิง') ? 'โซนหญิง' : name.includes('ชาย') ? 'โซนชาย' : name.includes('สำรอง') ? 'เตียงสำรองฉุกเฉิน' : 'ห้องพักฟื้นทั่วไป');
 
 export default function StudentPortal({
-  user, theme, beds, medicines, myRequests, bookedBedSlots = [], onCreate, addToast,
+  user, theme, beds, medicines, myRequests, bookedBedSlots = [], onCreate, onRefresh, addToast,
 }: {
   user: AuthUser;
   theme: any;
@@ -139,10 +139,26 @@ export default function StudentPortal({
   myRequests: Req[];
   bookedBedSlots?: { bedId: string; bookingDate: string; timeSlot: string }[];
   onCreate: (type: Req['type'], payload: any) => Promise<void>;
+  onRefresh?: () => Promise<void> | void;
   addToast: Function;
 }) {
   const [tab, setTab] = useState('bed');
-  const [historyFilter, setHistoryFilter] = useState<'all' | 'bed' | 'medicine' | 'mental' | 'allergy' | 'emergency'>('all');
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'active' | 'bed' | 'medicine' | 'mental' | 'allergy' | 'emergency'>('all');
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleManualRefresh = async () => {
+    if (!onRefresh || refreshing) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+      addToast('อัปเดตสถานะล่าสุดแล้ว', 'ดึงข้อมูลสถานะคำขอล่าสุดจากระบบเรียบร้อย', 'info');
+    } finally {
+      setTimeout(() => setRefreshing(false), 350);
+    }
+  };
+
+  const activeRequests = myRequests.filter(r => r.status !== REQ_STATUS.DONE && r.status !== REQ_STATUS.REJECTED);
+  const latestReq = activeRequests[0] || myRequests[0] || null;
 
   const now = new Date();
   const todayIso = now.toLocaleDateString('en-CA');
@@ -267,6 +283,7 @@ export default function StudentPortal({
 
   const filteredHistory = useMemo(() => {
     if (historyFilter === 'all') return myRequests;
+    if (historyFilter === 'active') return myRequests.filter(r => r.status !== REQ_STATUS.DONE && r.status !== REQ_STATUS.REJECTED);
     return myRequests.filter(r => r.type === historyFilter);
   }, [myRequests, historyFilter]);
 
@@ -466,6 +483,55 @@ export default function StudentPortal({
           </a>
         </div>
       </div>
+
+      {/* ===== แถบเช็กสถานะคำขอล่าสุด (Quick Status Check) ===== */}
+      {latestReq && (
+        <div className={`p-3.5 sm:px-5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${theme.card}`}>
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 shrink-0">
+              {React.createElement(typeIcon[latestReq.type] || Activity, { size: 17 })}
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`text-xs font-bold ${theme.heading}`}>
+                  {activeRequests.length > 0 ? 'คำขอที่กำลังดำเนินการล่าสุด:' : 'คำขอล่าสุด:'} {typeLabel[latestReq.type]}
+                </span>
+                <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${chip(latestReq.status)}`}>
+                  {latestReq.type === 'allergy' && latestReq.status === REQ_STATUS.APPROVED ? 'ยืนยันแล้ว' : latestReq.status}
+                </span>
+              </div>
+              <p className={`text-[11px] truncate mt-0.5 ${theme.subText}`}>
+                อัปเดตล่าสุด {new Date(latestReq.updatedAt || latestReq.createdAt).toLocaleString('th-TH')}
+                {activeRequests.length > 1 ? ` • ยังมีอีก ${activeRequests.length - 1} รายการที่กำลังดำเนินการ` : ''}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={handleManualRefresh}
+                disabled={refreshing}
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all hover:border-teal-500/40 ${theme.cardInner}`}
+              >
+                <RefreshCw size={13} className={refreshing ? 'animate-spin text-teal-600' : ''} />
+                <span>อัปเดตสถานะ</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setHistoryFilter(activeRequests.length > 0 ? 'active' : 'all');
+                setTab('history');
+              }}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
+            >
+              <span>เช็กสถานะทั้งหมด</span>
+              <ArrowRight size={13} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ===== แถบเมนูบริการออนไลน์ (4 แท็บชัดเจน ตัดปุ่มซ้ำซ้อนออก) ===== */}
       <div className={`p-1.5 rounded-2xl border flex gap-1.5 overflow-x-auto ${theme.card}`}>
@@ -1120,9 +1186,21 @@ export default function StudentPortal({
                 </h3>
                 <p className={`text-xs mt-0.5 ${theme.subText}`}>แสดงความคืบหน้าทุกขั้นตอนแบบเรียลไทม์ ({myRequests.length} รายการ)</p>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              {onRefresh && (
+                <button
+                  type="button"
+                  onClick={handleManualRefresh}
+                  disabled={refreshing}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all hover:border-teal-500/40 ${theme.cardInner}`}
+                >
+                  <RefreshCw size={13} className={refreshing ? 'animate-spin text-teal-600' : ''} />
+                  <span>อัปเดตสถานะล่าสุด</span>
+                </button>
+              )}
+              <div className="flex flex-wrap gap-1.5 w-full">
                 {[
                   { id: 'all' as const, label: 'ทั้งหมด' },
+                  { id: 'active' as const, label: `กำลังดำเนินการ (${activeRequests.length})` },
                   { id: 'bed' as const, label: 'จองเตียง' },
                   { id: 'medicine' as const, label: 'ขอยา / เบิกยา' },
                   { id: 'mental' as const, label: 'สุขภาวะจิต' },

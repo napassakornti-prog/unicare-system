@@ -1371,6 +1371,7 @@ export default function App() {
               }))
               .filter(s => s.bedId && s.bookingDate && s.timeSlot)}
             onCreate={handleCreateRequest}
+            onRefresh={refreshRequests}
             addToast={addToast}
           />
         </main>
