@@ -129,7 +129,7 @@ export default function CustomSelect({
                       o.disabled
                         ? 'opacity-45 cursor-not-allowed'
                         : isSelected
-                          ? 'bg-teal-500/12 text-teal-700 dark:text-teal-300 font-bold'
+                          ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 font-bold'
                           : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                     }`}
                   >
@@ -174,16 +174,16 @@ export default function CustomSelect({
 
       {open && (
         <div className="fixed inset-0 z-[100]">
-          {/* Backdrop */}
+          {/* Backdrop: เบลอเฉพาะบนมือถือ เดสก์ท็อปใส 100% */}
           <div
-            className="fixed inset-0 bg-black/30 sm:bg-black/10 backdrop-blur-[2px] sm:backdrop-blur-none"
+            className="fixed inset-0 bg-black/30 backdrop-blur-[2px] sm:bg-transparent sm:backdrop-blur-none"
             onClick={() => setOpen(false)}
           />
 
           {/* Mobile (< 640px): Floating iOS-style rounded card */}
-          <div className="sm:hidden fixed inset-0 flex items-center justify-center p-5 pointer-events-none">
+          <div className="sm:hidden fixed inset-0 flex items-center justify-center p-4 pointer-events-none">
             <div
-              className="pointer-events-auto w-full max-w-sm rounded-3xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-slate-700/80 shadow-2xl overflow-hidden flex flex-col max-h-[75vh]"
+              className="pointer-events-auto w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden flex flex-col max-h-[75vh]"
               onClick={e => e.stopPropagation()}
             >
               <div className="px-4 py-3 border-b border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2">
@@ -201,13 +201,12 @@ export default function CustomSelect({
               {searchable && (
                 <div className="p-2.5 border-b border-slate-200/70 dark:border-slate-800">
                   <div className="relative">
-                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
-                      autoFocus
                       value={query}
                       onChange={e => setQuery(e.target.value)}
                       placeholder="ค้นหา..."
-                      className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-teal-500"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-base sm:text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-teal-500"
                     />
                   </div>
                 </div>
@@ -218,11 +217,11 @@ export default function CustomSelect({
             </div>
           </div>
 
-          {/* Desktop (>= 640px): Anchored floating iOS-style popover */}
+          {/* Desktop (>= 640px): Anchored floating iOS-style popover (พื้นทึบชัดเจน ไม่มัวทั้งเว็บ) */}
           {pos && (
             <div
               style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxH }}
-              className="hidden sm:flex flex-col fixed rounded-2xl bg-white/98 dark:bg-slate-900/98 backdrop-blur-xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden"
+              className="hidden sm:flex flex-col fixed rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden"
               onClick={e => e.stopPropagation()}
             >
               {searchable && (
@@ -230,7 +229,6 @@ export default function CustomSelect({
                   <div className="relative">
                     <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
-                      autoFocus
                       value={query}
                       onChange={e => setQuery(e.target.value)}
                       placeholder="ค้นหา..."
