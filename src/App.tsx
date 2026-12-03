@@ -18,11 +18,13 @@ import {
   INTERVIEW_QUESTIONS, assessTriage, DRUG_FAMILY_OPTIONS, answerQuestion 
 } from './ai';
 import {
+  getSupabase,
   getSupabaseConfig,
   saveSupabaseConfig,
   testSupabaseConnection,
-  syncLocalToSupabase,  SUPABASE_SCHEMA_SQL,
-  pushBeds, pushMedicines, fetchBeds, fetchMedicines
+  syncLocalToSupabase, SUPABASE_SCHEMA_SQL,
+  pushBeds, pushMedicines, fetchBeds, fetchMedicines,
+  fetchVisits, pushVisits, fetchStudents, pushStudents, clearRemoteVisitsAndStudents
 } from './supabase';
 import AiChat from './components/AiChat';
 import Reports from './components/Reports';
@@ -250,6 +252,99 @@ export default function App() {
     const t = setInterval(load, 6000);
     return () => { alive = false; clearInterval(t); };
   }, [portalMode]);
+
+  // ฝั่งเจ้าหน้าที่: ดึง & ซิงค์ visits และ students แบบสองทางกับ Supabase Cloud อัตโนมัติ (Single Source of Truth)
+  const skipNextVisitsPush = useRef(false);
+  const skipNextStudentsPush = useRef(false);
+  const initialClinicalSynced = useRef(false);
+
+  useEffect(() => {
+    if (portalMode !== 'staff' || !getSupabaseConfig().url) return;
+    let alive = true;
+    const syncDown = async () => {
+      const [remoteVisits, remoteStudents] = await Promise.all([fetchVisits(), fetchStudents()]);
+      if (!alive) return;
+
+      if (remoteVisits) {
+        if (remoteVisits.length > 0) {
+          if (!initialClinicalSynced.current) {
+            const remoteIds = new Set(remoteVisits.map((v: any) => v.id));
+            const localOnly = visits.filter(v => !remoteIds.has(v.id));
+            const merged = [...localOnly, ...remoteVisits];
+            skipNextVisitsPush.current = localOnly.length === 0;
+            setVisits(merged);
+            if (localOnly.length > 0) pushVisits(merged);
+          } else {
+            skipNextVisitsPush.current = true;
+            setVisits(remoteVisits);
+          }
+        } else if (!initialClinicalSynced.current && visits.length > 0) {
+          pushVisits(visits);
+        }
+      }
+
+      if (remoteStudents) {
+        if (remoteStudents.length > 0) {
+          if (!initialClinicalSynced.current) {
+            const remoteIds = new Set(remoteStudents.map((s: any) => s.id));
+            const localOnly = students.filter(s => !remoteIds.has(s.id));
+            const merged = [...localOnly, ...remoteStudents];
+            skipNextStudentsPush.current = localOnly.length === 0;
+            setStudents(merged);
+            if (localOnly.length > 0) pushStudents(merged);
+          } else {
+            skipNextStudentsPush.current = true;
+            setStudents(remoteStudents);
+          }
+        } else if (!initialClinicalSynced.current && students.length > 0) {
+          pushStudents(students);
+        }
+      }
+
+      initialClinicalSynced.current = true;
+    };
+
+    syncDown();
+
+    const sb = getSupabase();
+    let channel: any = null;
+    if (sb) {
+      try {
+        channel = sb.channel('public:clinical-realtime')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'visits' }, () => { syncDown(); })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, () => { syncDown(); })
+          .subscribe();
+      } catch {}
+    }
+    const t = setInterval(syncDown, 8000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      if (channel && sb) sb.removeChannel(channel);
+    };
+  }, [portalMode]);
+
+  useEffect(() => {
+    if (portalMode !== 'staff' || !getSupabaseConfig().url) return;
+    if (skipNextVisitsPush.current) {
+      skipNextVisitsPush.current = false;
+      return;
+    }
+    if (visits.length === 0) return;
+    const t = setTimeout(() => { pushVisits(visits); }, 1000);
+    return () => clearTimeout(t);
+  }, [visits, portalMode]);
+
+  useEffect(() => {
+    if (portalMode !== 'staff' || !getSupabaseConfig().url) return;
+    if (skipNextStudentsPush.current) {
+      skipNextStudentsPush.current = false;
+      return;
+    }
+    if (students.length === 0) return;
+    const t = setTimeout(() => { pushStudents(students); }, 1000);
+    return () => clearTimeout(t);
+  }, [students, portalMode]);
 
   // ฝั่งเจ้าหน้าที่: ส่งสถานะเตียง/ยาขึ้นคลาวด์อัตโนมัติ เพื่อให้พอร์ทัลผู้ใช้เห็นข้อมูลล่าสุด
   useEffect(() => {
@@ -972,6 +1067,7 @@ export default function App() {
         localStorage.setItem(DB_KEYS.BEDS, JSON.stringify(cleanBeds));
         localStorage.setItem(DB_KEYS.MEDICINES, JSON.stringify(INITIAL_MEDICINES));
       } catch {}
+      clearRemoteVisitsAndStudents();
       resetVisitForm();
       addToast('รีเซ็ตข้อมูลสำเร็จ', 'ข้อมูลระบบถูกรีเซ็ตเป็น 0 ทั้งหมดเรียบร้อยแล้ว', 'info');
     }

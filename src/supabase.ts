@@ -236,8 +236,10 @@ CREATE TABLE IF NOT EXISTS beds (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 5. เพิ่มคอลัมน์ชื่อภาษาอังกฤษของยา
+-- 5. เพิ่มคอลัมน์ชื่อภาษาอังกฤษของยา และคอลัมน์เสริมสำหรับซิงค์เวชระเบียน
 ALTER TABLE medicines ADD COLUMN IF NOT EXISTS en TEXT;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS allergy_details JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE visits ADD COLUMN IF NOT EXISTS request_id TEXT;
 
 -- 6. ตารางคำขอจากนักศึกษา/บุคลากร (จองเตียง, ขอยา, แจ้งแพ้ยา, เรียกฉุกเฉิน)
 CREATE TABLE IF NOT EXISTS requests (
@@ -331,4 +333,128 @@ export async function fetchMedicines(): Promise<any[] | null> {
     if (error || !data || data.length === 0) return null;
     return data.map((m: any) => ({ id: m.id, name: m.name, en: m.en || '', category: m.category, stock: m.stock, min: m.min, unit: m.unit, lot: m.lot, expiry: m.expiry, status: m.status }));
   } catch { return null; }
+}
+
+// ---------- ซิงค์เวชระเบียน (visits) และทะเบียนผู้ป่วย (students) ข้ามเครื่อง ----------
+export async function fetchStudents(): Promise<any[] | null> {
+  const sb = getSupabase();
+  if (!sb) return null;
+  try {
+    const { data, error } = await sb.from('students').select('*').order('created_at', { ascending: false }).limit(1000);
+    if (error || !data) return null;
+    return data.map((s: any) => ({
+      id: s.id,
+      role: s.role || 'นักศึกษา',
+      name: s.name || '',
+      firstName: s.first_name || '',
+      lastName: s.last_name || '',
+      faculty: s.faculty || '',
+      department: s.department || '',
+      year: s.year || undefined,
+      blood: s.blood || 'ไม่ระบุ',
+      phone: s.phone || '',
+      allergies: Array.isArray(s.allergies) ? s.allergies : [],
+      allergyReaction: s.allergy_reaction || '',
+      severeAllergies: !!s.severe_allergies,
+      emergencyContact: s.emergency_contact || '',
+      visitsCount: s.visits_count || 0,
+      allergyDetails: Array.isArray(s.allergy_details) ? s.allergy_details : [],
+    }));
+  } catch { return null; }
+}
+
+export async function pushStudents(students: any[]): Promise<boolean> {
+  const sb = getSupabase();
+  if (!sb || students.length === 0) return false;
+  const rows = (withExtras: boolean) => students.map(s => ({
+    id: s.id,
+    role: s.role || 'นักศึกษา',
+    name: s.name || '',
+    first_name: s.firstName || '',
+    last_name: s.lastName || '',
+    faculty: s.faculty || '',
+    department: s.department || '',
+    year: s.year || '',
+    blood: s.blood || 'ไม่ระบุ',
+    phone: s.phone || '',
+    allergies: s.allergies || [],
+    allergy_reaction: s.allergyReaction || '',
+    severe_allergies: !!s.severeAllergies,
+    emergency_contact: s.emergencyContact || '',
+    visits_count: s.visitsCount || 0,
+    ...(withExtras ? { allergy_details: s.allergyDetails || [] } : {}),
+  }));
+  try {
+    let { error } = await sb.from('students').upsert(rows(true));
+    if (error) ({ error } = await sb.from('students').upsert(rows(false)));
+    return !error;
+  } catch { return false; }
+}
+
+export async function fetchVisits(): Promise<any[] | null> {
+  const sb = getSupabase();
+  if (!sb) return null;
+  try {
+    const { data, error } = await sb.from('visits').select('*').order('created_at', { ascending: false }).limit(1000);
+    if (error || !data) return null;
+    return data.map((v: any) => ({
+      id: v.id,
+      requestId: v.request_id || undefined,
+      time: v.time || '',
+      createdAt: v.created_at || undefined,
+      patientId: v.patient_id || v.student_id || '',
+      studentId: v.student_id || v.patient_id || '',
+      studentName: v.student_name || '',
+      patientRole: v.patient_role || 'นักศึกษา',
+      faculty: v.faculty || '',
+      department: v.department || '',
+      symptom: v.symptom || '',
+      triage: v.triage || 'ปกติ',
+      status: v.status || 'รักษาแล้ว',
+      diagnosis: v.diagnosis || '-',
+      meds: Array.isArray(v.meds) ? v.meds : [],
+      bedId: v.bed_id || null,
+      allergies: Array.isArray(v.allergies) ? v.allergies : [],
+      allergyReaction: v.allergy_reaction || '',
+    }));
+  } catch { return null; }
+}
+
+export async function pushVisits(visits: any[]): Promise<boolean> {
+  const sb = getSupabase();
+  if (!sb || visits.length === 0) return false;
+  const rows = (withExtras: boolean) => visits.map(v => ({
+    id: v.id,
+    time: v.time || '',
+    patient_id: v.patientId || v.studentId || '',
+    student_id: v.studentId || v.patientId || '',
+    student_name: v.studentName || '',
+    patient_role: v.patientRole || 'นักศึกษา',
+    faculty: v.faculty || '',
+    department: v.department || '',
+    symptom: v.symptom || '',
+    triage: v.triage || 'ปกติ',
+    status: v.status || 'รักษาแล้ว',
+    diagnosis: v.diagnosis || '-',
+    meds: v.meds || [],
+    bed_id: v.bedId || null,
+    allergies: v.allergies || [],
+    allergy_reaction: v.allergyReaction || '',
+    ...(v.createdAt ? { created_at: v.createdAt } : {}),
+    ...(withExtras && v.requestId ? { request_id: v.requestId } : {}),
+  }));
+  try {
+    let { error } = await sb.from('visits').upsert(rows(true));
+    if (error) ({ error } = await sb.from('visits').upsert(rows(false)));
+    return !error;
+  } catch { return false; }
+}
+
+export async function clearRemoteVisitsAndStudents(): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) return;
+  try {
+    await sb.from('visits').delete().neq('id', '');
+    await sb.from('students').delete().neq('id', '');
+  } catch {}
 }
