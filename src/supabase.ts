@@ -306,7 +306,10 @@ export async function pushMedicines(meds: any[]): Promise<boolean> {
   try {
     let { error } = await sb.from('medicines').upsert(rows(true));
     if (error) ({ error } = await sb.from('medicines').upsert(rows(false)));
-    return !error;
+    if (error) return false;
+    const ids = meds.map(m => m.id);
+    await sb.from('medicines').delete().not('id', 'in', '(' + ids.map(i => '"' + i + '"').join(',') + ')');
+    return true;
   } catch { return false; }
 }
 

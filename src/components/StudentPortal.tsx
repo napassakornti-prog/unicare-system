@@ -1,13 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
   BedDouble, Pill, ShieldAlert, Siren, Clock, CheckCircle2, Plus, Minus,
-  Search, AlertTriangle, Send, Trash2, Activity, XCircle, Wifi,
+  AlertTriangle, Send, Trash2, Activity, XCircle, Wifi,
   Phone, MapPin, ClipboardList, Building2, HeartHandshake, Copy, Calendar, PhoneCall, Lock,
 } from 'lucide-react';
 import { checkDrugAllergy, DRUG_FAMILY_OPTIONS } from '../ai';
 import { Req, REQ_STATUS } from '../requests';
 import { AuthUser, getRoleLabel } from '../auth';
-import { CLINIC_PHONE, EMERGENCY_HOTLINE, SERVICE_TIME_SLOTS, STANDARD_FACULTIES } from '../data';
+import { CLINIC_PHONE, EMERGENCY_HOTLINE, MEDICINE_CATEGORIES, SERVICE_TIME_SLOTS, STANDARD_FACULTIES } from '../data';
 
 const SEVERITIES = ['รุนแรงมาก (Anaphylaxis Risk)', 'ปานกลาง (มีผื่นลมพิษ)', 'เล็กน้อย (คลื่นไส้ มึนหัว)'];
 
@@ -180,34 +180,56 @@ export default function StudentPortal({
   // ฟอร์มขอยา / เบิกยาหน่วยงาน
   const [medRequestMode, setMedRequestMode] = useState<'personal' | 'department'>('personal');
   const [medDepartment, setMedDepartment] = useState<string>(STANDARD_FACULTIES[0]);
-  const [medSearch, setMedSearch] = useState('');
+  const [selectedMedCategory, setSelectedMedCategory] = useState<string>('ทั้งหมด');
+  const [selectedMedId, setSelectedMedId] = useState('');
+  const [selectedMedQty, setSelectedMedQty] = useState(1);
   const [cart, setCart] = useState<{ id: string; name: string; en: string; unit: string; qty: number }[]>([]);
   const [medSymptom, setMedSymptom] = useState('');
   const [submittingMed, setSubmittingMed] = useState(false);
   const maxMedQty = medRequestMode === 'department' ? 50 : 10;
+  const availableMedsByMode = useMemo(() => {
+    return medicines.filter(m => medRequestMode === 'department' || m.category !== 'เวชภัณฑ์ / ทำแผลและปฐมพยาบาล');
+  }, [medicines, medRequestMode]);
+  const availableMedCategories = useMemo(() => {
+    const cats = Array.from(new Set<string>(availableMedsByMode.map(m => String(m.category || '')).filter(Boolean)));
+    return MEDICINE_CATEGORIES.filter(c => cats.includes(c)).concat(cats.filter(c => !MEDICINE_CATEGORIES.includes(c)));
+  }, [availableMedsByMode]);
   const filteredMeds = useMemo(() => {
-    const q = medSearch.trim().toLowerCase();
-    return medicines
-      .filter(m => medRequestMode === 'department' || m.category !== 'เวชภัณฑ์/อุปกรณ์')
-      .filter(m => !q || m.name.toLowerCase().includes(q) || (m.en || '').toLowerCase().includes(q));
-  }, [medicines, medSearch, medRequestMode]);
+    if (selectedMedCategory === 'ทั้งหมด') return availableMedsByMode;
+    return availableMedsByMode.filter(m => m.category === selectedMedCategory);
+  }, [availableMedsByMode, selectedMedCategory]);
+  const selectedMedObj = useMemo(() => availableMedsByMode.find(m => m.id === selectedMedId) || null, [availableMedsByMode, selectedMedId]);
+  const selectedMedWarn = useMemo(() => {
+    if (!selectedMedObj || medRequestMode !== 'personal') return null;
+    return checkDrugAllergy(selectedMedObj.name + ' ' + (selectedMedObj.en || ''), myAllergies);
+  }, [selectedMedObj, medRequestMode, myAllergies]);
 
-  const addToCart = (m: any) => {
-    if (medRequestMode === 'personal') {
-      const warn = checkDrugAllergy(m.name + ' ' + (m.en || ''), myAllergies);
-      if (warn) {
-        addToast('ไม่สามารถขอยานี้ได้', `คุณแจ้งประวัติแพ้ไว้: ${warn.message}`, 'error');
-        return;
-      }
+  const addSelectedMedToCart = () => {
+    if (!selectedMedObj) return;
+    if (selectedMedObj.stock <= 0) {
+      addToast('ยาหมดสต็อก', `${selectedMedObj.name} คงเหลือ 0 ${selectedMedObj.unit}`, 'warning');
+      return;
     }
+    if (selectedMedWarn) {
+      addToast('ไม่สามารถขอยานี้ได้', `คุณแจ้งประวัติแพ้ไว้: ${selectedMedWarn.message}`, 'error');
+      return;
+    }
+    const existingQty = cart.find(i => i.id === selectedMedObj.id)?.qty || 0;
+    const cap = Math.min(maxMedQty, selectedMedObj.stock || maxMedQty);
+    if (existingQty >= cap) {
+      addToast('ถึงจำนวนสูงสุดแล้ว', `${selectedMedObj.name} ขอได้สูงสุด ${cap} ${selectedMedObj.unit}`, 'warning');
+      return;
+    }
+    const addQty = Math.min(Math.max(1, selectedMedQty), cap - existingQty);
     setCart(prev => {
-      const ex = prev.find(i => i.id === m.id);
+      const ex = prev.find(i => i.id === selectedMedObj.id);
       if (ex) {
-        const cap = Math.min(maxMedQty, m.stock || maxMedQty);
-        return prev.map(i => i.id === m.id ? { ...i, qty: Math.min(i.qty + 1, cap) } : i);
+        return prev.map(i => i.id === selectedMedObj.id ? { ...i, qty: Math.min(i.qty + addQty, cap) } : i);
       }
-      return [...prev, { id: m.id, name: m.name, en: m.en || '', unit: m.unit, qty: 1 }];
+      return [...prev, { id: selectedMedObj.id, name: selectedMedObj.name, en: selectedMedObj.en || '', unit: selectedMedObj.unit, qty: addQty }];
     });
+    setSelectedMedId('');
+    setSelectedMedQty(1);
   };
 
   // ฟอร์มบริการสุขภาวะจิต
@@ -601,7 +623,7 @@ export default function StudentPortal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => { setMedRequestMode('personal'); setCart([]); }}
+                  onClick={() => { setMedRequestMode('personal'); setCart([]); setSelectedMedCategory('ทั้งหมด'); setSelectedMedId(''); setSelectedMedQty(1); }}
                   className={`p-3 rounded-2xl border text-left text-xs transition-all ${
                     medRequestMode === 'personal'
                       ? 'bg-teal-600 text-white border-teal-600 shadow-md shadow-teal-600/20'
@@ -615,7 +637,7 @@ export default function StudentPortal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setMedRequestMode('department'); setCart([]); }}
+                  onClick={() => { setMedRequestMode('department'); setCart([]); setSelectedMedCategory('ทั้งหมด'); setSelectedMedId(''); setSelectedMedQty(1); }}
                   className={`p-3 rounded-2xl border text-left text-xs transition-all ${
                     medRequestMode === 'department'
                       ? 'bg-teal-600 text-white border-teal-600 shadow-md shadow-teal-600/20'
@@ -646,36 +668,121 @@ export default function StudentPortal({
               )}
             </div>
 
-            <div className="relative">
-              <Search size={15} className={`absolute left-3.5 top-1/2 -translate-y-1/2 ${theme.subText}`} />
-              <input value={medSearch} onChange={e => setMedSearch(e.target.value)} placeholder="ค้นหาชื่อยา (ไทย / อังกฤษ)"
-                className={`${inputCls} !pl-10`} />
-            </div>
-            <div className="max-h-[26rem] overflow-y-auto space-y-2 pr-1">
-              {filteredMeds.length === 0 ? (
-                <p className={`text-xs text-center py-8 ${theme.subText}`}>ไม่พบรายการยาที่ค้นหา</p>
-              ) : filteredMeds.map(m => {
-                const out = m.stock <= 0;
-                const warn = medRequestMode === 'personal' ? checkDrugAllergy(m.name + ' ' + (m.en || ''), myAllergies) : null;
-                return (
-                  <div key={m.id} className={`p-3 rounded-2xl border text-xs flex items-center justify-between gap-3 ${theme.cardInner}`}>
+            {/* ส่วนเลือกยาแบบ Dropdown (รองรับทั้ง Desktop และ Mobile) */}
+            <div className={`p-4 rounded-2xl border space-y-3.5 ${theme.cardInner}`}>
+              <div>
+                <label className="text-xs font-semibold flex items-center gap-1.5">
+                  <Pill size={13} className="text-teal-600" /> หมวดหมู่ยา / เวชภัณฑ์
+                </label>
+                <select
+                  value={selectedMedCategory}
+                  onChange={e => { setSelectedMedCategory(e.target.value); setSelectedMedId(''); setSelectedMedQty(1); }}
+                  className={`mt-1.5 ${inputCls}`}
+                >
+                  <option value="ทั้งหมด">ทุกหมวดหมู่ ({availableMedsByMode.length} รายการ)</option>
+                  {availableMedCategories.map(cat => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold flex items-center gap-1.5">
+                  <Pill size={13} className="text-teal-600" /> เลือกยา / เวชภัณฑ์ *
+                </label>
+                <select
+                  value={selectedMedId}
+                  onChange={e => { setSelectedMedId(e.target.value); setSelectedMedQty(1); }}
+                  className={`mt-1.5 ${inputCls}`}
+                >
+                  <option value="">-- เลือกยา / เวชภัณฑ์ --</option>
+                  {(selectedMedCategory === 'ทั้งหมด' ? availableMedCategories : [selectedMedCategory]).map(cat => {
+                    const groupItems = filteredMeds.filter(m => m.category === cat);
+                    if (groupItems.length === 0) return null;
+                    return (
+                      <optgroup key={cat} label={cat}>
+                        {groupItems.map(m => {
+                          const out = m.stock <= 0;
+                          const warn = medRequestMode === 'personal' ? checkDrugAllergy(m.name + ' ' + (m.en || ''), myAllergies) : null;
+                          return (
+                            <option key={m.id} value={m.id} disabled={out || !!warn}>
+                              {warn ? '[แพ้ยา] ' : out ? '[หมด] ' : ''}{m.name} (คงเหลือ {m.stock} {m.unit})
+                            </option>
+                          );
+                        })}
+                      </optgroup>
+                    );
+                  })}
+                </select>
+              </div>
+
+              {selectedMedObj && (
+                <div className={`p-3 rounded-xl border text-xs space-y-1 ${theme.card}`}>
+                  <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="font-semibold">{m.name}</p>
-                      <p className={`text-[10px] ${theme.subText}`}>
-                        {m.en ? `(${m.en}) • ` : ''}คงเหลือ {m.stock} {m.unit}
-                      </p>
-                      {warn && <p className="text-[10px] text-rose-600 font-bold flex items-center gap-1 mt-0.5"><AlertTriangle size={10} /> คุณแจ้งแพ้ยากลุ่มนี้</p>}
+                      <p className={`font-bold ${theme.heading}`}>{selectedMedObj.name}</p>
+                      {selectedMedObj.en && <p className={`text-[11px] ${theme.subText}`}>{selectedMedObj.en}</p>}
                     </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                      selectedMedObj.stock > 0 ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600'
+                    }`}>
+                      คงเหลือ {selectedMedObj.stock} {selectedMedObj.unit}
+                    </span>
+                  </div>
+                  <p className={`text-[10px] ${theme.subText}`}>หมวดหมู่: {selectedMedObj.category}</p>
+                  {selectedMedWarn && (
+                    <p className="text-[11px] text-rose-600 font-bold flex items-center gap-1 pt-1">
+                      <AlertTriangle size={12} /> {selectedMedWarn.message}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row sm:items-end gap-2.5">
+                <div className="sm:w-44">
+                  <label className="text-xs font-semibold">จำนวน {selectedMedObj ? `(${selectedMedObj.unit})` : ''}</label>
+                  <div className="flex items-center gap-2 mt-1.5">
                     <button
-                      disabled={out || !!warn}
-                      onClick={() => addToCart(m)}
-                      className="min-h-[42px] px-4 py-2 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 font-bold hover:bg-teal-500/20 disabled:opacity-40 whitespace-nowrap"
+                      type="button"
+                      disabled={!selectedMedObj || selectedMedQty <= 1}
+                      onClick={() => setSelectedMedQty(q => Math.max(1, q - 1))}
+                      className={`w-11 h-11 rounded-xl border flex items-center justify-center hover:bg-slate-500/10 disabled:opacity-40 ${theme.inputBg}`}
                     >
-                      {out ? 'หมด' : '+ เพิ่ม'}
+                      <Minus size={15} />
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      max={selectedMedObj ? Math.min(maxMedQty, selectedMedObj.stock || maxMedQty) : maxMedQty}
+                      value={selectedMedQty}
+                      onChange={e => {
+                        const cap = selectedMedObj ? Math.min(maxMedQty, selectedMedObj.stock || maxMedQty) : maxMedQty;
+                        setSelectedMedQty(Math.max(1, Math.min(cap, parseInt(e.target.value, 10) || 1)));
+                      }}
+                      className={`flex-1 min-w-0 min-h-[44px] px-2 py-2 rounded-xl border text-sm text-center font-bold outline-none focus:border-teal-500 ${theme.inputBg}`}
+                    />
+                    <button
+                      type="button"
+                      disabled={!selectedMedObj}
+                      onClick={() => {
+                        const cap = selectedMedObj ? Math.min(maxMedQty, selectedMedObj.stock || maxMedQty) : maxMedQty;
+                        setSelectedMedQty(q => Math.min(cap, q + 1));
+                      }}
+                      className={`w-11 h-11 rounded-xl border flex items-center justify-center hover:bg-slate-500/10 disabled:opacity-40 ${theme.inputBg}`}
+                    >
+                      <Plus size={15} />
                     </button>
                   </div>
-                );
-              })}
+                </div>
+                <button
+                  type="button"
+                  disabled={!selectedMedObj || selectedMedObj.stock <= 0 || !!selectedMedWarn}
+                  onClick={addSelectedMedToCart}
+                  className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-teal-600/20 disabled:opacity-40 disabled:shadow-none flex items-center justify-center gap-1.5 transition-all"
+                >
+                  <Plus size={16} /> เพิ่มลงรายการที่ขอ
+                </button>
+              </div>
             </div>
           </div>
 

@@ -52,7 +52,7 @@ const DB_KEYS = {
   VISITS: 'unicare_db_v2_visits',
   STUDENTS: 'unicare_db_v2_students',
   BEDS: 'unicare_db_v2_beds',
-  MEDICINES: 'unicare_db_v3_medicines',
+  MEDICINES: 'unicare_db_v4_medicines',
   PORTAL_ROLE: 'unicare_portal_role'
 };
 
@@ -315,6 +315,126 @@ export default function App() {
     addToast('อนุมัติการจองเตียง', `จัด ${bed.name} ให้ ${r.name} แล้ว`);
   };
 
+  const recordVisitFromRequest = (r: Req, statusLabel?: string, overrideBedId?: string | null) => {
+    if (visits.some(v => v.requestId === r.id)) return;
+    const p = r.payload || {};
+    const finalId = emailToId(r.email) || `REQ-${r.id.slice(-6)}`;
+    const existingStudent = students.find(s => s.id === finalId);
+    const patientRoleValue = r.role || existingStudent?.role || 'นักศึกษา';
+    const time = nowTime();
+    const nextNum = visits.length > 0
+      ? Math.max(...visits.map(v => parseInt((v.id || '').replace('VST-', ''), 10) || 0)) + 1
+      : 1001;
+
+    let symptom = '-';
+    let triage = 'ปกติ';
+    let status = statusLabel || 'รักษาแล้ว';
+    let diagnosis = 'ให้บริการจากคำขอออนไลน์';
+    let meds: string[] = [];
+    let bedId: string | null = null;
+    let facultyValue = existingStudent?.faculty || 'คำขอออนไลน์';
+    let departmentValue = existingStudent?.department || '';
+
+    if (r.type === 'bed') {
+      symptom = p.symptom || 'ขอพักฟื้นที่เตียง';
+      status = statusLabel || 'รักษาแล้ว (จำหน่ายจากเตียง)';
+      diagnosis = 'เข้ารับบริการพักฟื้น (คำขอออนไลน์)';
+      bedId = overrideBedId !== undefined ? overrideBedId : (p.bedId || null);
+    } else if (r.type === 'medicine') {
+      const isDept = p.requestMode === 'department';
+      if (isDept && p.departmentName) {
+        facultyValue = p.departmentName;
+        departmentValue = 'เบิกยาหน่วยงาน';
+      }
+      symptom = isDept
+        ? `[เบิกหน่วยงาน] ${p.symptom || 'ขอเบิกยา/เวชภัณฑ์'}`
+        : (p.symptom || 'ขอรับยาตามอาการ');
+      status = statusLabel || (isDept ? 'เบิกยาแล้ว' : 'รักษาแล้ว (รับยาแล้ว)');
+      diagnosis = isDept ? 'เบิกยาประจำคณะ/หน่วยงาน (คำขอออนไลน์)' : 'จ่ายยาตามคำขอออนไลน์';
+      meds = (p.items || []).map((i: any) => `${i.name}${i.qty > 1 ? ` x${i.qty}` : ''}`);
+    } else if (r.type === 'mental') {
+      const slotInfo = [p.channel, p.bookingDate, p.timeSlot].filter(Boolean).join(' • ');
+      symptom = `บริการสุขภาวะจิต (${slotInfo || 'คำขอออนไลน์'})${p.topic ? ` — ${p.topic}` : ''}`;
+      status = statusLabel || 'รักษาแล้ว (เสร็จสิ้น)';
+      diagnosis = 'ให้คำปรึกษาด้านสุขภาวะจิต (คำขอออนไลน์)';
+    } else if (r.type === 'emergency') {
+      symptom = p.message || 'แจ้งเหตุฉุกเฉินผ่านระบบ';
+      triage = 'ฉุกเฉิน';
+      status = statusLabel || 'รักษาแล้ว';
+      diagnosis = 'ช่วยเหลือเหตุฉุกเฉิน (คำขอออนไลน์)';
+      bedId = p.bedId || null;
+    } else {
+      return;
+    }
+
+    const knownAllergies = allergiesByEmail(r.email);
+    const newVisit = {
+      id: `VST-${nextNum}`,
+      requestId: r.id,
+      time,
+      createdAt: new Date().toISOString(),
+      patientId: finalId,
+      studentId: finalId,
+      studentName: r.name,
+      patientRole: patientRoleValue,
+      faculty: facultyValue,
+      department: departmentValue,
+      symptom,
+      triage,
+      status,
+      diagnosis,
+      meds,
+      bedId,
+      allergies: knownAllergies,
+      allergyReaction: existingStudent?.allergyReaction || '',
+    };
+
+    const updatedVisits = [newVisit, ...visits];
+    setVisits(updatedVisits);
+
+    let updatedStudents: any[];
+    if (existingStudent) {
+      updatedStudents = students.map(s => s.id === finalId ? {
+        ...s,
+        visitsCount: (s.visitsCount || 0) + 1,
+        allergies: Array.from(new Set([...(s.allergies || []), ...knownAllergies])),
+      } : s);
+    } else {
+      updatedStudents = [{
+        id: finalId,
+        role: patientRoleValue,
+        name: r.name,
+        firstName: r.name,
+        lastName: '',
+        faculty: facultyValue,
+        department: departmentValue,
+        year: '',
+        blood: 'ไม่ระบุ',
+        phone: '',
+        allergies: knownAllergies,
+        allergyReaction: '',
+        severeAllergies: false,
+        emergencyContact: '',
+        visitsCount: 1,
+      }, ...students];
+    }
+    setStudents(updatedStudents);
+
+    try {
+      localStorage.setItem(DB_KEYS.VISITS, JSON.stringify(updatedVisits));
+      localStorage.setItem(DB_KEYS.STUDENTS, JSON.stringify(updatedStudents));
+    } catch {}
+
+    if (supabaseStatus === 'connected') {
+      syncLocalToSupabase({
+        students: updatedStudents,
+        medicines,
+        visits: updatedVisits,
+        beds,
+      }).catch(() => {});
+    }
+  };
+
   const finishBedRequest = async (r: Req) => {
     const bedId = r.payload?.bedId;
     if (bedId) {
@@ -323,8 +443,9 @@ export default function App() {
       } : b));
     }
     await updateRequest(r.id, { status: REQ_STATUS.DONE });
+    recordVisitFromRequest(r, 'รักษาแล้ว (จำหน่ายจากเตียง)', bedId || null);
     refreshRequests();
-    addToast('จำหน่ายผู้ป่วยแล้ว', `${r.payload?.bedName || 'เตียง'} ว่างพร้อมใช้งาน`);
+    addToast('จำหน่ายผู้ป่วยแล้ว', `${r.payload?.bedName || 'เตียง'} ว่างพร้อมใช้งาน • บันทึกเข้าแดชบอร์ดและประวัติการรักษาแล้ว`);
   };
 
   const approveMedicineRequest = async (r: Req) => {
@@ -389,6 +510,10 @@ export default function App() {
 
   const setRequestStatus = async (r: Req, status: string) => {
     await updateRequest(r.id, { status });
+    if (status === REQ_STATUS.DONE) {
+      recordVisitFromRequest(r);
+      addToast('ดำเนินการเสร็จสิ้น', `บันทึกเคสของ ${r.name} เข้ารายการผู้รับบริการ (แดชบอร์ด & บันทึกการรักษา) แล้ว`);
+    }
     refreshRequests();
   };
 
@@ -628,7 +753,7 @@ export default function App() {
     if (!med) return;
 
     // ตรวจสอบการแพ้ยากับประวัติยาที่แพ้ของผู้ป่วยทันที
-    const conflict = checkDrugAllergy(med.name, patientAllergies);
+    const conflict = checkDrugAllergy(med.name + ' ' + (med.en || ''), patientAllergies);
     if (conflict) {
       setAllergyBlock({ med: med.name, ...conflict });
       addToast('🚨 ระงับการจ่ายยา', `${med.name}: ${conflict.message}`, 'error');
@@ -801,16 +926,22 @@ export default function App() {
   };
 
   // จำหน่ายผู้ป่วย / คืนเตียงว่าง
-  const handleDischarge = (bedId: string) => {
+  const handleDischarge = async (bedId: string) => {
     const targetBed = beds.find(b => b.id === bedId);
     if (!targetBed) return;
     const updated = beds.map(b => b.id === bedId ? {
-      ...b, status: 'available', studentId: null, studentName: null, symptom: null, timeIn: null
+      ...b, status: 'available', studentId: null, studentName: null, symptom: null, timeIn: null, requestId: null
     } : b);
     setBeds(updated);
     setVisits(prev => prev.map(v => (v.studentId === targetBed.studentId && v.status === 'นอนพักเตียง') ? {
       ...v, status: 'รักษาแล้ว (จำหน่ายจากเตียง)'
     } : v));
+    if (targetBed.requestId) {
+      const linkedReq = requests.find(r => r.id === targetBed.requestId);
+      await updateRequest(targetBed.requestId, { status: REQ_STATUS.DONE });
+      if (linkedReq) recordVisitFromRequest(linkedReq, 'รักษาแล้ว (จำหน่ายจากเตียง)', bedId);
+      refreshRequests();
+    }
     try { localStorage.setItem(DB_KEYS.BEDS, JSON.stringify(updated)); } catch {}
     addToast('จำหน่ายผู้ป่วยสำเร็จ', `${targetBed.name} ว่างพร้อมใช้งานแล้ว`);
   };
@@ -2435,14 +2566,34 @@ export default function App() {
                           className={`flex-1 min-w-0 min-h-[42px] px-3 py-2 text-xs rounded-xl border ${theme.inputBg}`}
                         >
                           <option value="">-- เลือกยา / เวชภัณฑ์ --</option>
-                          {medicines.map(m => {
-                            const risk = checkDrugAllergy(m.name, patientAllergies);
+                          {MEDICINE_CATEGORIES.map(cat => {
+                            const items = medicines.filter(m => m.category === cat);
+                            if (items.length === 0) return null;
                             return (
-                              <option key={m.id} value={m.id} disabled={m.stock <= 0}>
-                                {risk ? '[แพ้ยา] ' : ''}{m.name}{m.en ? ` (${m.en})` : ''} (คงเหลือ {m.stock} {m.unit})
-                              </option>
+                              <optgroup key={cat} label={cat}>
+                                {items.map(m => {
+                                  const risk = checkDrugAllergy(m.name + ' ' + (m.en || ''), patientAllergies);
+                                  return (
+                                    <option key={m.id} value={m.id} disabled={m.stock <= 0}>
+                                      {risk ? '[แพ้ยา] ' : ''}{m.name} (คงเหลือ {m.stock} {m.unit})
+                                    </option>
+                                  );
+                                })}
+                              </optgroup>
                             );
                           })}
+                          {medicines.some(m => !MEDICINE_CATEGORIES.includes(m.category)) && (
+                            <optgroup label="อื่นๆ">
+                              {medicines.filter(m => !MEDICINE_CATEGORIES.includes(m.category)).map(m => {
+                                const risk = checkDrugAllergy(m.name + ' ' + (m.en || ''), patientAllergies);
+                                return (
+                                  <option key={m.id} value={m.id} disabled={m.stock <= 0}>
+                                    {risk ? '[แพ้ยา] ' : ''}{m.name} (คงเหลือ {m.stock} {m.unit})
+                                  </option>
+                                );
+                              })}
+                            </optgroup>
+                          )}
                         </select>
                         <div className="flex gap-2">
                           <input
