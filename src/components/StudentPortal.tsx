@@ -83,7 +83,7 @@ function RequestCard({ r, theme }: { r: Req; theme: any; key?: string }) {
   if (r.type === 'allergy') detail = `${p.drugName} • ${p.reaction || '-'}`;
   if (r.type === 'emergency') detail = p.message || 'เรียกความช่วยเหลือฉุกเฉิน';
   if (r.type === 'mental') {
-    detail = `${p.channel || '-'}${p.bookingDate ? ` • ${p.bookingDate}` : ''}${p.timeSlot ? ` (${p.timeSlot})` : ''}${p.topic ? ` • ${p.topic}` : ''}`;
+    detail = `${p.channel || '-'}${p.phone ? ` (${p.phone})` : ''}${p.bookingDate ? ` • ${p.bookingDate}` : ''}${p.timeSlot ? ` (${p.timeSlot})` : ''}${p.topic ? ` • ${p.topic}` : ''}`;
   }
 
   return (
@@ -235,10 +235,13 @@ export default function StudentPortal({
 
   // ฟอร์มบริการสุขภาวะจิต
   const [mentalChannel, setMentalChannel] = useState<'โทรศัพท์' | 'Walk-in (เข้ารับบริการที่ห้องพยาบาล)'>('โทรศัพท์');
+  const [mentalPhone, setMentalPhone] = useState('');
   const [mentalDate, setMentalDate] = useState(todayIso);
   const [mentalTimeSlot, setMentalTimeSlot] = useState<string>(SERVICE_TIME_SLOTS[0]);
   const [mentalTopic, setMentalTopic] = useState('');
   const [submittingMental, setSubmittingMental] = useState(false);
+  const mentalPhoneDigits = mentalPhone.replace(/\D/g, '');
+  const isMentalPhoneInvalid = mentalChannel === 'โทรศัพท์' && mentalPhoneDigits.length < 9;
 
   // ฟอร์มแพ้ยา
   const [form, setForm] = useState({ drugName: '', drugFamily: DRUG_FAMILY_OPTIONS[0], reaction: '', severity: SEVERITIES[0] });
@@ -916,6 +919,25 @@ export default function StudentPortal({
                   </div>
                 </div>
 
+                {mentalChannel === 'โทรศัพท์' && (
+                  <div>
+                    <label className="text-xs font-semibold flex items-center gap-1.5">
+                      <Phone size={13} className="text-teal-600" /> เบอร์โทรศัพท์สำหรับติดต่อกลับ *
+                    </label>
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      value={mentalPhone}
+                      onChange={e => setMentalPhone(e.target.value)}
+                      placeholder="เช่น 081-234-5678"
+                      className={`mt-1.5 ${inputCls}`}
+                    />
+                    <p className={`text-[11px] mt-1 ${theme.subText}`}>
+                      เจ้าหน้าที่จะโทรติดต่อกลับตามวันและช่วงเวลาที่คุณสะดวก (เห็นเฉพาะเจ้าหน้าที่ที่ได้รับมอบหมาย)
+                    </p>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-xs font-semibold flex items-center gap-1.5">
@@ -960,20 +982,26 @@ export default function StudentPortal({
                 </div>
 
                 <button
-                  disabled={submittingMental || !mentalDate || mentalDate < todayIso || !mentalTimeSlot}
+                  disabled={submittingMental || !mentalDate || mentalDate < todayIso || !mentalTimeSlot || isMentalPhoneInvalid}
                   onClick={async () => {
                     if (mentalDate < todayIso) {
                       addToast('วันที่ไม่ถูกต้อง', 'กรุณาเลือกวันปัจจุบันหรือวันล่วงหน้า', 'error');
+                      return;
+                    }
+                    if (isMentalPhoneInvalid) {
+                      addToast('กรุณากรอกเบอร์โทรศัพท์', 'กรอกเบอร์โทรศัพท์อย่างน้อย 9–10 หลักเพื่อให้เจ้าหน้าที่ติดต่อกลับ', 'warning');
                       return;
                     }
                     setSubmittingMental(true);
                     try {
                       await onCreate('mental', {
                         channel: mentalChannel,
+                        phone: mentalChannel === 'โทรศัพท์' ? mentalPhone.trim() : null,
                         bookingDate: mentalDate,
                         timeSlot: mentalTimeSlot,
                         topic: mentalTopic.trim() || 'ขอรับคำปรึกษาด้านสุขภาวะจิต',
                       });
+                      setMentalPhone('');
                       setMentalTopic('');
                       setMentalDate(todayIso);
                       addToast('ส่งคำขอบริการสุขภาวะจิตแล้ว', 'เจ้าหน้าที่จะรับเรื่องและติดต่อ/นัดหมายตามช่วงเวลาที่ระบุ');

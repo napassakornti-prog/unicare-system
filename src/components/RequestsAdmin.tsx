@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bed, Pill, ShieldAlert, Siren, Inbox, Clock, CheckCircle2, HeartHandshake, Calendar, Building2, Lock } from 'lucide-react';
+import { Bed, Pill, ShieldAlert, Siren, Inbox, Clock, CheckCircle2, HeartHandshake, Calendar, Building2, Lock, PhoneCall } from 'lucide-react';
 import { checkDrugAllergy } from '../ai';
 import { Req, REQ_STATUS } from '../requests';
 import CustomSelect from './CustomSelect';
@@ -258,6 +258,14 @@ export default function RequestsAdmin({
                             <Lock size={10} /> ข้อมูลจำกัดสิทธิ์เฉพาะเจ้าหน้าที่
                           </span>
                           <span className="font-bold">ช่องทาง: {p.channel || '-'}</span>
+                          {p.phone && (
+                            <a
+                              href={`tel:${p.phone}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-600 text-white text-[11px] font-bold hover:bg-teal-700"
+                            >
+                              <PhoneCall size={11} /> โทร {p.phone}
+                            </a>
+                          )}
                         </div>
                         <p className="flex items-center gap-1.5 text-teal-700 dark:text-teal-300 font-semibold">
                           <Calendar size={12} /> วันที่สะดวก: {p.bookingDate || '-'} {p.timeSlot ? `• ${p.timeSlot}` : ''}
@@ -367,7 +375,7 @@ export default function RequestsAdmin({
                     : r.type === 'medicine'
                       ? `${p.requestMode === 'department' ? `[${p.departmentName || 'หน่วยงาน'}] ` : ''}` + (p.items || []).map((i: any) => `${i.name} x${i.qty}`).join(', ')
                       : r.type === 'mental'
-                        ? `${p.channel || '-'} • ${p.bookingDate || '-'} ${p.timeSlot || ''}`
+                        ? `${p.channel || '-'}${p.phone ? ` (${p.phone})` : ''} • ${p.bookingDate || '-'} ${p.timeSlot || ''}`
                         : r.type === 'allergy'
                           ? `${p.drugName || '-'} (${p.drugFamily || '-'})`
                           : (p.message || 'เหตุฉุกเฉิน');
