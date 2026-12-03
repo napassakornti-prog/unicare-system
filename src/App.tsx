@@ -24,7 +24,8 @@ import {
   testSupabaseConnection,
   syncLocalToSupabase, SUPABASE_SCHEMA_SQL,
   pushBeds, pushMedicines, fetchBeds, fetchMedicines,
-  fetchVisits, pushVisits, fetchStudents, pushStudents, clearRemoteVisitsAndStudents
+  fetchVisits, pushVisits, fetchStudents, pushStudents, clearRemoteVisitsAndStudents,
+  addRemoteStaffEmail, removeRemoteStaffEmail
 } from './supabase';
 import AiChat from './components/AiChat';
 import Reports from './components/Reports';
@@ -652,6 +653,7 @@ export default function App() {
     const next = Array.from(new Set([...adminEmails, e]));
     saveLocalAdminEmails(next);
     setAdminEmails(next);
+    addRemoteStaffEmail(e, session?.email);
     setAdminEmailInput('');
     addToast('เพิ่มผู้ดูแลระบบแล้ว', e);
   };
@@ -660,6 +662,7 @@ export default function App() {
     const next = adminEmails.filter(x => x !== e);
     saveLocalAdminEmails(next);
     setAdminEmails(next);
+    removeRemoteStaffEmail(e);
   };
 
   // ---------- 2) ฟอร์มบันทึกเข้าใช้บริการ (Visit Record Form State) ----------

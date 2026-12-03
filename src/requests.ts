@@ -70,13 +70,22 @@ export async function listRequests(): Promise<Req[]> {
   return readLocal().sort(sortDesc);
 }
 
-export function notifyRequestEmail(event: 'created' | 'status_updated', request: Req): void {
+export async function notifyRequestEmail(event: 'created' | 'status_updated', request: Req): Promise<void> {
   if (typeof fetch === 'undefined') return;
-  fetch('/api/notify', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ event, request }),
-  }).catch(() => {});
+  try {
+    const sb = getSupabase();
+    const { data } = sb ? await sb.auth.getSession() : { data: { session: null } };
+    const token = data?.session?.access_token;
+    if (!token) return;
+    await fetch('/api/notify', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ event, request }),
+    });
+  } catch {}
 }
 
 export async function createRequest(input: { type: ReqType; email: string; name: string; role: string; payload: any }): Promise<Req> {

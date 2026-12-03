@@ -255,31 +255,91 @@ CREATE TABLE IF NOT EXISTS requests (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- เปิด Row Level Security (RLS) ให้อ่าน/เขียนได้สำหรับโครงงาน
+-- 7. ตารางรายชื่อเจ้าหน้าที่ / ผู้ดูแลระบบ (ใช้ตรวจสิทธิ์ร่วมกับ RLS)
+CREATE TABLE IF NOT EXISTS staff_users (
+  email TEXT PRIMARY KEY,
+  added_by TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+INSERT INTO staff_users (email) VALUES
+  ('napassakorn.ti@ksu.ac.th'),
+  ('napssakorn.ti@ksu.ac.th')
+ON CONFLICT (email) DO NOTHING;
+
+-- ฟังก์ชันตรวจสิทธิ์เจ้าหน้าที่จาก JWT Email
+CREATE OR REPLACE FUNCTION public.is_ksucare_staff()
+RETURNS BOOLEAN
+LANGUAGE sql
+SECURITY DEFINER
+STABLE
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.staff_users
+    WHERE lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+  );
+$$;
+
+-- เปิด Row Level Security (RLS) และบังคับสิทธิ์ตามบทบาทจริง
+ALTER TABLE staff_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE students ENABLE ROW LEVEL SECURITY;
 ALTER TABLE medicines ENABLE ROW LEVEL SECURITY;
 ALTER TABLE visits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE beds ENABLE ROW LEVEL SECURITY;
 ALTER TABLE requests ENABLE ROW LEVEL SECURITY;
 
-DO $$ 
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public access students') THEN
-    CREATE POLICY "Allow public access students" ON students FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public access medicines') THEN
-    CREATE POLICY "Allow public access medicines" ON medicines FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public access visits') THEN
-    CREATE POLICY "Allow public access visits" ON visits FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public access beds') THEN
-    CREATE POLICY "Allow public access beds" ON beds FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public access requests') THEN
-    CREATE POLICY "Allow public access requests" ON requests FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-END $$;
+-- ลบ Policy แบบเปิดสาธารณะเดิมออก (ถ้ามี)
+DROP POLICY IF EXISTS "Allow public access students" ON students;
+DROP POLICY IF EXISTS "Allow public access medicines" ON medicines;
+DROP POLICY IF EXISTS "Allow public access visits" ON visits;
+DROP POLICY IF EXISTS "Allow public access beds" ON beds;
+DROP POLICY IF EXISTS "Allow public access requests" ON requests;
+
+-- 1) staff_users: ผู้ใช้เช็กสิทธิ์ตัวเองได้, เจ้าหน้าที่จัดการทั้งหมดได้
+DROP POLICY IF EXISTS "staff_users_select" ON staff_users;
+CREATE POLICY "staff_users_select" ON staff_users FOR SELECT
+  USING (lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')) OR public.is_ksucare_staff());
+DROP POLICY IF EXISTS "staff_users_write" ON staff_users;
+CREATE POLICY "staff_users_write" ON staff_users FOR ALL
+  USING (public.is_ksucare_staff()) WITH CHECK (public.is_ksucare_staff());
+
+-- 2) students & visits: เฉพาะเจ้าหน้าที่เท่านั้น (ข้อมูลเวชระเบียน/แพ้ยา)
+DROP POLICY IF EXISTS "students_staff_only" ON students;
+CREATE POLICY "students_staff_only" ON students FOR ALL
+  USING (public.is_ksucare_staff()) WITH CHECK (public.is_ksucare_staff());
+
+DROP POLICY IF EXISTS "visits_staff_only" ON visits;
+CREATE POLICY "visits_staff_only" ON visits FOR ALL
+  USING (public.is_ksucare_staff()) WITH CHECK (public.is_ksucare_staff());
+
+-- 3) beds & medicines: ผู้ที่ล็อกอิน @ksu.ac.th อ่านได้, เจ้าหน้าที่เท่านั้นที่แก้ไขได้
+DROP POLICY IF EXISTS "beds_auth_read" ON beds;
+CREATE POLICY "beds_auth_read" ON beds FOR SELECT
+  USING (auth.role() = 'authenticated');
+DROP POLICY IF EXISTS "beds_staff_write" ON beds;
+CREATE POLICY "beds_staff_write" ON beds FOR ALL
+  USING (public.is_ksucare_staff()) WITH CHECK (public.is_ksucare_staff());
+
+DROP POLICY IF EXISTS "medicines_auth_read" ON medicines;
+CREATE POLICY "medicines_auth_read" ON medicines FOR SELECT
+  USING (auth.role() = 'authenticated');
+DROP POLICY IF EXISTS "medicines_staff_write" ON medicines;
+CREATE POLICY "medicines_staff_write" ON medicines FOR ALL
+  USING (public.is_ksucare_staff()) WITH CHECK (public.is_ksucare_staff());
+
+-- 4) requests: ผู้ใช้อ่าน/ส่งเฉพาะของตนเอง, เจ้าหน้าที่จัดการทั้งหมด
+DROP POLICY IF EXISTS "requests_select" ON requests;
+CREATE POLICY "requests_select" ON requests FOR SELECT
+  USING (public.is_ksucare_staff() OR lower(requester_email) = lower(coalesce(auth.jwt() ->> 'email', '')));
+DROP POLICY IF EXISTS "requests_insert" ON requests;
+CREATE POLICY "requests_insert" ON requests FOR INSERT
+  WITH CHECK (auth.role() = 'authenticated' AND lower(requester_email) = lower(coalesce(auth.jwt() ->> 'email', '')));
+DROP POLICY IF EXISTS "requests_staff_update" ON requests;
+CREATE POLICY "requests_staff_update" ON requests FOR UPDATE
+  USING (public.is_ksucare_staff()) WITH CHECK (public.is_ksucare_staff());
+DROP POLICY IF EXISTS "requests_staff_delete" ON requests;
+CREATE POLICY "requests_staff_delete" ON requests FOR DELETE
+  USING (public.is_ksucare_staff());
 `;
 
 // ---------- ซิงค์เตียง/ยาอัตโนมัติ (ให้พอร์ทัลผู้ใช้อ่านข้ามเครื่องได้) ----------
@@ -456,5 +516,21 @@ export async function clearRemoteVisitsAndStudents(): Promise<void> {
   try {
     await sb.from('visits').delete().neq('id', '');
     await sb.from('students').delete().neq('id', '');
+  } catch {}
+}
+
+export async function addRemoteStaffEmail(email: string, addedBy?: string): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) return;
+  try {
+    await sb.from('staff_users').upsert({ email: email.trim().toLowerCase(), added_by: addedBy || null });
+  } catch {}
+}
+
+export async function removeRemoteStaffEmail(email: string): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) return;
+  try {
+    await sb.from('staff_users').delete().eq('email', email.trim().toLowerCase());
   } catch {}
 }

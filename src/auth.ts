@@ -102,7 +102,17 @@ export function initAuth(onUser: (u: AuthUser | null) => void, onError: (msg: st
     }
 
     const chosenRole = getSelectedLoginRole();
-    const isStaffEmail = isAdminEmail(email);
+    let isStaffEmail = isAdminEmail(email);
+    if (!isStaffEmail) {
+      try {
+        const { data: staffRow, error: staffErr } = await sb
+          .from('staff_users')
+          .select('email')
+          .eq('email', email)
+          .maybeSingle();
+        if (!staffErr && staffRow?.email) isStaffEmail = true;
+      } catch {}
+    }
 
     // กรณีเลือกเข้าสู่ระบบในฐานะ "เจ้าหน้าที่ห้องพยาบาล" ต้องเป็นอีเมลเจ้าหน้าที่ที่กำหนดไว้เท่านั้น
     if (chosenRole === 'admin' && !isStaffEmail) {

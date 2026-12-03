@@ -78,9 +78,60 @@ function wrapEmail(title: string, subtitle: string, bodyHtml: string, ctaUrl: st
   </div>`;
 }
 
+const CORE_ADMIN_EMAILS = ['napassakorn.ti@ksu.ac.th', 'napssakorn.ti@ksu.ac.th'];
+
+async function verifyCaller(authHeader: string | undefined): Promise<{ email: string; token: string } | null> {
+  const token = String(authHeader || '').replace(/^Bearer\s+/i, '').trim();
+  if (!token) return null;
+
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || 'https://sjdnvqosivwyxhsqbftd.supabase.co').replace(/\/+$/, '');
+  const supabaseKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_8Zs82KhXLJP7IjMbSDhl6w_uIicmNFD').trim();
+
+  try {
+    const resp = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      headers: { apikey: supabaseKey, Authorization: `Bearer ${token}` },
+    });
+    if (!resp.ok) return null;
+    const user: any = await resp.json();
+    const email = String(user?.email || '').trim().toLowerCase();
+    if (!email || !email.endsWith('@ksu.ac.th')) return null;
+    return { email, token };
+  } catch {
+    return null;
+  }
+}
+
+async function isStaffUser(email: string, token: string): Promise<boolean> {
+  const e = email.toLowerCase();
+  const envAdmins = String(process.env.VITE_ADMIN_EMAILS || '')
+    .split(',')
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (CORE_ADMIN_EMAILS.includes(e) || envAdmins.includes(e)) return true;
+
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || 'https://sjdnvqosivwyxhsqbftd.supabase.co').replace(/\/+$/, '');
+  const supabaseKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_8Zs82KhXLJP7IjMbSDhl6w_uIicmNFD').trim();
+
+  try {
+    const resp = await fetch(`${supabaseUrl}/rest/v1/staff_users?email=eq.${encodeURIComponent(e)}&select=email`, {
+      headers: { apikey: supabaseKey, Authorization: `Bearer ${token}` },
+    });
+    if (!resp.ok) return false;
+    const rows: any = await resp.json();
+    return Array.isArray(rows) && rows.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  }
+
+  const caller = await verifyCaller(req.headers?.authorization);
+  if (!caller) {
+    return res.status(401).json({ ok: false, error: 'Unauthorized: valid KSUCare session required' });
   }
 
   const gmailUser = (process.env.GMAIL_USER || 'todtak9@gmail.com').trim();
@@ -97,6 +148,20 @@ export default async function handler(req: any, res: any) {
   const { event, request } = req.body || {};
   if (!request || !request.id || !request.type) {
     return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  }
+
+  const reqEmail = String(request.email || '').trim().toLowerCase();
+  if (event === 'created') {
+    if (reqEmail !== caller.email) {
+      return res.status(403).json({ ok: false, error: 'Forbidden: cannot create notification for another user' });
+    }
+  } else if (event === 'status_updated') {
+    const staffOk = await isStaffUser(caller.email, caller.token);
+    if (!staffOk) {
+      return res.status(403).json({ ok: false, error: 'Forbidden: staff permission required' });
+    }
+  } else {
+    return res.status(400).json({ ok: false, error: 'Invalid event type' });
   }
 
   const appUrl = (process.env.PUBLIC_APP_URL || 'https://unicare-system.vercel.app').replace(/\/+$/, '');
