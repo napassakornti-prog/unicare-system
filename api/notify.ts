@@ -19,10 +19,10 @@ function summarizePayload(req: any, includeSensitive = false): string {
   const p = req?.payload || {};
   switch (req?.type) {
     case 'bed': {
-      const slot = [p.bookingDate, p.timeSlot].filter(Boolean).join(' • ');
-      const bed = p.bedName ? `เตียงที่จัดให้: ${p.bedName}` : p.preferredBedName ? `เตียงที่ต้องการ: ${p.preferredBedName}` : '';
+      const slot = [p.bookingDate, p.timeSlot].filter(Boolean).map(esc).join(' • ');
+      const bed = p.bedName ? `เตียงที่จัดให้: ${esc(p.bedName)}` : p.preferredBedName ? `เตียงที่ต้องการ: ${esc(p.preferredBedName)}` : '';
       return [
-        p.symptom ? `อาการ: ${p.symptom}` : '',
+        p.symptom ? `อาการ: ${esc(p.symptom)}` : '',
         slot ? `วัน/เวลา: ${slot}` : '',
         bed,
       ].filter(Boolean).join('<br/>');

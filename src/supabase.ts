@@ -1,8 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
-const STORAGE_KEY_URL = 'unicare_supabase_url';
-const STORAGE_KEY_KEY = 'unicare_supabase_anon_key';
-
 // ค่าเริ่มต้นสำหรับ Production บนคลาวด์ มหาวิทยาลัยกาฬสินธุ์
 export const DEFAULT_SUPABASE_URL = 'https://sjdnvqosivwyxhsqbftd.supabase.co';
 export const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_8Zs82KhXLJP7IjMbSDhl6w_uIicmNFD';
@@ -10,20 +7,10 @@ export const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_8Zs82KhXLJP7IjMbSDhl6w_
 export function getSupabaseConfig(): { url: string; key: string } {
   const envUrl = (import.meta as any).env?.VITE_SUPABASE_URL || '';
   const envKey = (import.meta as any).env?.VITE_SUPABASE_ANON_KEY || '';
-  const savedUrl = localStorage.getItem(STORAGE_KEY_URL) || '';
-  const savedKey = localStorage.getItem(STORAGE_KEY_KEY) || '';
   return {
-    url: savedUrl || envUrl || DEFAULT_SUPABASE_URL,
-    key: savedKey || envKey || DEFAULT_SUPABASE_ANON_KEY
+    url: (envUrl || DEFAULT_SUPABASE_URL).trim(),
+    key: (envKey || DEFAULT_SUPABASE_ANON_KEY).trim(),
   };
-}
-
-export function saveSupabaseConfig(url: string, key: string) {
-  if (url) localStorage.setItem(STORAGE_KEY_URL, url.trim());
-  else localStorage.removeItem(STORAGE_KEY_URL);
-
-  if (key) localStorage.setItem(STORAGE_KEY_KEY, key.trim());
-  else localStorage.removeItem(STORAGE_KEY_KEY);
 }
 
 let cachedClient: SupabaseClient | null = null;
@@ -352,8 +339,10 @@ export async function pushBeds(beds: any[]): Promise<boolean> {
       student_name: b.studentName || null, symptom: b.symptom || null, time_in: b.timeIn || null,
     })));
     if (error) return false;
-    const ids = beds.map(b => b.id);
-    await sb.from('beds').delete().not('id', 'in', '(' + ids.map(i => '"' + i + '"').join(',') + ')');
+    const ids = beds.map(b => String(b.id).replace(/[^a-zA-Z0-9_-]/g, '')).filter(Boolean);
+    if (ids.length > 0) {
+      await sb.from('beds').delete().not('id', 'in', `(${ids.join(',')})`);
+    }
     return true;
   } catch { return false; }
 }
@@ -369,8 +358,10 @@ export async function pushMedicines(meds: any[]): Promise<boolean> {
     let { error } = await sb.from('medicines').upsert(rows(true));
     if (error) ({ error } = await sb.from('medicines').upsert(rows(false)));
     if (error) return false;
-    const ids = meds.map(m => m.id);
-    await sb.from('medicines').delete().not('id', 'in', '(' + ids.map(i => '"' + i + '"').join(',') + ')');
+    const ids = meds.map(m => String(m.id).replace(/[^a-zA-Z0-9_-]/g, '')).filter(Boolean);
+    if (ids.length > 0) {
+      await sb.from('medicines').delete().not('id', 'in', `(${ids.join(',')})`);
+    }
     return true;
   } catch { return false; }
 }
@@ -380,7 +371,7 @@ export async function fetchBeds(): Promise<any[] | null> {
   if (!sb) return null;
   try {
     const { data, error } = await sb.from('beds').select('*').order('id');
-    if (error || !data || data.length === 0) return null;
+    if (error || !data) return null;
     return data.map((b: any) => ({ id: b.id, name: b.name, status: b.status, studentId: b.student_id, studentName: b.student_name, symptom: b.symptom, timeIn: b.time_in }));
   } catch { return null; }
 }
@@ -390,7 +381,7 @@ export async function fetchMedicines(): Promise<any[] | null> {
   if (!sb) return null;
   try {
     const { data, error } = await sb.from('medicines').select('*').order('id');
-    if (error || !data || data.length === 0) return null;
+    if (error || !data) return null;
     return data.map((m: any) => ({ id: m.id, name: m.name, en: m.en || '', category: m.category, stock: m.stock, min: m.min, unit: m.unit, lot: m.lot, expiry: m.expiry, status: m.status }));
   } catch { return null; }
 }
@@ -526,18 +517,30 @@ export async function clearRemoteVisitsAndStudents(): Promise<void> {
   } catch {}
 }
 
-export async function addRemoteStaffEmail(email: string, addedBy?: string): Promise<void> {
+export async function fetchStaffEmails(): Promise<string[]> {
   const sb = getSupabase();
-  if (!sb) return;
+  if (!sb) return [];
   try {
-    await sb.from('staff_users').upsert({ email: email.trim().toLowerCase(), added_by: addedBy || null });
-  } catch {}
+    const { data, error } = await sb.from('staff_users').select('email').order('created_at', { ascending: true });
+    if (error || !data) return [];
+    return data.map((r: any) => String(r.email || '').trim().toLowerCase()).filter(Boolean);
+  } catch { return []; }
 }
 
-export async function removeRemoteStaffEmail(email: string): Promise<void> {
+export async function addRemoteStaffEmail(email: string, addedBy?: string): Promise<boolean> {
   const sb = getSupabase();
-  if (!sb) return;
+  if (!sb) return false;
   try {
-    await sb.from('staff_users').delete().eq('email', email.trim().toLowerCase());
-  } catch {}
+    const { error } = await sb.from('staff_users').upsert({ email: email.trim().toLowerCase(), added_by: addedBy || null });
+    return !error;
+  } catch { return false; }
+}
+
+export async function removeRemoteStaffEmail(email: string): Promise<boolean> {
+  const sb = getSupabase();
+  if (!sb) return false;
+  try {
+    const { error } = await sb.from('staff_users').delete().eq('email', email.trim().toLowerCase());
+    return !error;
+  } catch { return false; }
 }

@@ -13,11 +13,10 @@ export interface AuthUser {
   userType: LoginRole;
 }
 
-const ADMIN_KEY = 'unicare_admin_emails';
 const SELECTED_ROLE_KEY = 'unicare_selected_role';
 
-// ผู้ดูแลระบบ/เจ้าหน้าที่หลัก (ไม่แสดงอีเมลบนหน้าจอ) เพิ่มเติมได้ผ่าน VITE_ADMIN_EMAILS หรือหน้าตั้งค่า
-const CORE_ADMINS = ['napassakorn.ti@ksu.ac.th', 'napssakorn.ti@ksu.ac.th'];
+// ผู้ดูแลระบบ/เจ้าหน้าที่หลัก (ไม่แสดงอีเมลบนหน้าจอ) เพิ่มเติมได้ผ่าน VITE_ADMIN_EMAILS หรือตาราง staff_users บน Supabase
+export const CORE_ADMINS = ['napassakorn.ti@ksu.ac.th', 'napssakorn.ti@ksu.ac.th'];
 
 export const isUniversityEmail = (email: string) =>
   email.trim().toLowerCase().endsWith('@' + ALLOWED_DOMAIN);
@@ -27,24 +26,15 @@ const envAdmins = (): string[] =>
     .split(',').map((s: string) => s.trim().toLowerCase()).filter(Boolean);
 
 export function getAdminEmails(): string[] {
-  return Array.from(new Set([...CORE_ADMINS, ...envAdmins(), ...getLocalAdminEmails().map(e => e.toLowerCase())]));
+  return Array.from(new Set([...CORE_ADMINS, ...envAdmins()]));
 }
 
 export function isAdminEmail(email: string): boolean {
   return getAdminEmails().includes(email.trim().toLowerCase());
 }
 
-// รายชื่อที่แสดงในหน้าตั้งค่า (ไม่รวมผู้ดูแลหลักที่กำหนดไว้ในระบบ)
-export function getVisibleAdminEmails(): string[] {
-  return Array.from(new Set([...envAdmins(), ...getLocalAdminEmails().map(e => e.toLowerCase())]));
-}
-
-export function getLocalAdminEmails(): string[] {
-  try { return JSON.parse(localStorage.getItem(ADMIN_KEY) || '[]'); } catch { return []; }
-}
-
-export function saveLocalAdminEmails(list: string[]) {
-  localStorage.setItem(ADMIN_KEY, JSON.stringify(Array.from(new Set(list.map(e => e.trim().toLowerCase()).filter(Boolean)))));
+export function getEnvAdminEmails(): string[] {
+  return envAdmins();
 }
 
 export function getSelectedLoginRole(): LoginRole | null {

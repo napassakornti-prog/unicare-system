@@ -20,12 +20,11 @@ import {
 import {
   getSupabase,
   getSupabaseConfig,
-  saveSupabaseConfig,
   testSupabaseConnection,
   syncLocalToSupabase, SUPABASE_SCHEMA_SQL,
   pushBeds, pushMedicines, fetchBeds, fetchMedicines,
-  fetchVisits, pushVisits, sortVisitsDesc, fetchStudents, pushStudents, clearRemoteVisitsAndStudents,
-  addRemoteStaffEmail, removeRemoteStaffEmail
+  fetchVisits, pushVisits, fetchStudents, pushStudents, clearRemoteVisitsAndStudents,
+  fetchStaffEmails, addRemoteStaffEmail, removeRemoteStaffEmail
 } from './supabase';
 import AiChat from './components/AiChat';
 import Reports from './components/Reports';
@@ -33,7 +32,7 @@ import StudentPortal from './components/StudentPortal';
 import LoginPage from './components/LoginPage';
 import RequestsAdmin from './components/RequestsAdmin';
 import CustomSelect from './components/CustomSelect';
-import { AuthUser, LoginRole, initAuth, signInWithGoogle, signOutUser, emailToId, getVisibleAdminEmails, getLocalAdminEmails, saveLocalAdminEmails, ALLOWED_DOMAIN, isAdminEmail, setSelectedLoginRole, getRoleLabel } from './auth';
+import { AuthUser, LoginRole, initAuth, signInWithGoogle, signOutUser, emailToId, getEnvAdminEmails, ALLOWED_DOMAIN, isAdminEmail, setSelectedLoginRole, getRoleLabel } from './auth';
 import { Req, REQ_STATUS, useRequests, createRequest, updateRequest, notifyRequestEmail } from './requests';
 
 // เสียงเตือนเมื่อมีการเรียกฉุกเฉิน
@@ -49,15 +48,6 @@ const playAlarm = () => {
       o.start(ctx.currentTime + d); o.stop(ctx.currentTime + d + 0.22);
     });
   } catch {}
-};
-
-// Key สำหรับเก็บบันทึกลงฐานข้อมูลใน Browser (Local Storage Database)
-const DB_KEYS = {
-  VISITS: 'unicare_db_v2_visits',
-  STUDENTS: 'unicare_db_v2_students',
-  BEDS: 'unicare_db_v2_beds',
-  MEDICINES: 'unicare_db_v4_medicines',
-  PORTAL_ROLE: 'unicare_portal_role'
 };
 
 export default function App() {
@@ -138,63 +128,14 @@ export default function App() {
     setSession(null);
   };
 
-  // ---------- 1) ฐานข้อมูลระบบ (Database State with LocalStorage Persistence) ----------
-  const [visits, setVisits] = useState<any[]>(() => {
-    try {
-      const saved = localStorage.getItem(DB_KEYS.VISITS);
-      return saved !== null ? JSON.parse(saved) : INITIAL_VISITS;
-    } catch {
-      return INITIAL_VISITS;
-    }
-  });
-
-  const [beds, setBeds] = useState<any[]>(() => {
-    try {
-      const saved = localStorage.getItem(DB_KEYS.BEDS);
-      return saved !== null ? JSON.parse(saved) : INITIAL_BEDS;
-    } catch {
-      return INITIAL_BEDS;
-    }
-  });
-
-  const [students, setStudents] = useState<any[]>(() => {
-    try {
-      const saved = localStorage.getItem(DB_KEYS.STUDENTS);
-      return saved !== null ? JSON.parse(saved) : INITIAL_STUDENTS;
-    } catch {
-      return INITIAL_STUDENTS;
-    }
-  });
-
-  const [medicines, setMedicines] = useState<any[]>(() => {
-    try {
-      const saved = localStorage.getItem(DB_KEYS.MEDICINES);
-      return saved !== null ? JSON.parse(saved).map((m: any) => ({ ...m, en: m.en ?? INITIAL_MEDICINES.find(i => i.name === m.name)?.en ?? '' })) : INITIAL_MEDICINES;
-    } catch {
-      return INITIAL_MEDICINES;
-    }
-  });
-
-  // ซิงค์บันทึกลงในฐานข้อมูลอัตโนมัติเมื่อมีการเปลี่ยนแปลง
-  useEffect(() => {
-    try { localStorage.setItem(DB_KEYS.VISITS, JSON.stringify(visits)); } catch {}
-  }, [visits]);
-
-  useEffect(() => {
-    try { localStorage.setItem(DB_KEYS.BEDS, JSON.stringify(beds)); } catch {}
-  }, [beds]);
-
-  useEffect(() => {
-    try { localStorage.setItem(DB_KEYS.STUDENTS, JSON.stringify(students)); } catch {}
-  }, [students]);
-
-  useEffect(() => {
-    try { localStorage.setItem(DB_KEYS.MEDICINES, JSON.stringify(medicines)); } catch {}
-  }, [medicines]);
+  // ---------- 1) ฐานข้อมูลระบบ (Supabase Cloud Single Source of Truth) ----------
+  const [visits, setVisits] = useState<any[]>(INITIAL_VISITS);
+  const [beds, setBeds] = useState<any[]>(INITIAL_BEDS);
+  const [students, setStudents] = useState<any[]>(INITIAL_STUDENTS);
+  const [medicines, setMedicines] = useState<any[]>(INITIAL_MEDICINES);
 
   // ---------- Supabase Database Configuration ----------
-  const [supabaseUrl, setSupabaseUrl] = useState(() => getSupabaseConfig().url);
-  const [supabaseKey, setSupabaseKey] = useState(() => getSupabaseConfig().key);
+  const supabaseConfig = getSupabaseConfig();
   const [supabaseStatus, setSupabaseStatus] = useState<string>('disconnected');
   const [isTestingSupabase, setIsTestingSupabase] = useState(false);
   const [isSyncingSupabase, setIsSyncingSupabase] = useState(false);
@@ -215,7 +156,7 @@ export default function App() {
   const pendingEmergencies = requests.filter(r => r.type === 'emergency' && r.status === REQ_STATUS.PENDING);
   const seenReqIds = useRef<Set<string> | null>(null);
   const [flash, setFlash] = useState<{ title: string; message: string; type: string } | null>(null);
-  const [adminEmails, setAdminEmails] = useState<string[]>(() => getLocalAdminEmails());
+  const [adminEmails, setAdminEmails] = useState<string[]>([]);
   const [adminEmailInput, setAdminEmailInput] = useState('');
   const [newBedName, setNewBedName] = useState('');
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -264,54 +205,51 @@ export default function App() {
     return () => { alive = false; clearInterval(t); };
   }, [portalMode]);
 
-  // ฝั่งเจ้าหน้าที่: ดึง & ซิงค์ visits และ students แบบสองทางกับ Supabase Cloud อัตโนมัติ (Single Source of Truth)
+  // ฝั่งเจ้าหน้าที่: ดึง & ซิงค์ข้อมูลทั้งหมดตรงจาก Supabase Cloud (Single Source of Truth)
   const skipNextVisitsPush = useRef(false);
   const skipNextStudentsPush = useRef(false);
+  const skipNextBedsPush = useRef(false);
+  const skipNextMedsPush = useRef(false);
   const initialClinicalSynced = useRef(false);
 
   useEffect(() => {
     if (portalMode !== 'staff' || !getSupabaseConfig().url) return;
     let alive = true;
     const syncDown = async () => {
-      const [remoteVisits, remoteStudents] = await Promise.all([fetchVisits(), fetchStudents()]);
+      const [remoteVisits, remoteStudents, remoteBeds, remoteMeds, remoteStaff] = await Promise.all([
+        fetchVisits(),
+        fetchStudents(),
+        fetchBeds(),
+        fetchMedicines(),
+        fetchStaffEmails(),
+      ]);
       if (!alive) return;
 
       if (remoteVisits) {
-        if (remoteVisits.length > 0) {
-          if (!initialClinicalSynced.current) {
-            const remoteIds = new Set(remoteVisits.map((v: any) => v.id));
-            const localOnly = visits.filter(v => !remoteIds.has(v.id));
-            const merged = [...localOnly, ...remoteVisits].sort(sortVisitsDesc);
-            skipNextVisitsPush.current = localOnly.length === 0;
-            setVisits(merged);
-            if (localOnly.length > 0) pushVisits(merged);
-          } else {
-            skipNextVisitsPush.current = true;
-            setVisits(remoteVisits);
-          }
-        } else if (!initialClinicalSynced.current && visits.length > 0) {
-          pushVisits(visits);
-        }
+        skipNextVisitsPush.current = true;
+        setVisits(remoteVisits);
       }
-
       if (remoteStudents) {
-        if (remoteStudents.length > 0) {
-          if (!initialClinicalSynced.current) {
-            const remoteIds = new Set(remoteStudents.map((s: any) => s.id));
-            const localOnly = students.filter(s => !remoteIds.has(s.id));
-            const merged = [...localOnly, ...remoteStudents];
-            skipNextStudentsPush.current = localOnly.length === 0;
-            setStudents(merged);
-            if (localOnly.length > 0) pushStudents(merged);
-          } else {
-            skipNextStudentsPush.current = true;
-            setStudents(remoteStudents);
-          }
-        } else if (!initialClinicalSynced.current && students.length > 0) {
-          pushStudents(students);
+        skipNextStudentsPush.current = true;
+        setStudents(remoteStudents);
+      }
+      if (remoteBeds) {
+        if (remoteBeds.length === 0 && !initialClinicalSynced.current) {
+          pushBeds(INITIAL_BEDS);
+        } else {
+          skipNextBedsPush.current = true;
+          setBeds(remoteBeds);
         }
       }
-
+      if (remoteMeds) {
+        if (remoteMeds.length === 0 && !initialClinicalSynced.current) {
+          pushMedicines(INITIAL_MEDICINES);
+        } else {
+          skipNextMedsPush.current = true;
+          setMedicines(remoteMeds);
+        }
+      }
+      setAdminEmails(remoteStaff);
       initialClinicalSynced.current = true;
     };
 
@@ -324,6 +262,9 @@ export default function App() {
         channel = sb.channel('public:clinical-realtime')
           .on('postgres_changes', { event: '*', schema: 'public', table: 'visits' }, () => { syncDown(); })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, () => { syncDown(); })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'beds' }, () => { syncDown(); })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'medicines' }, () => { syncDown(); })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'staff_users' }, () => { syncDown(); })
           .subscribe();
       } catch {}
     }
@@ -336,7 +277,7 @@ export default function App() {
   }, [portalMode]);
 
   useEffect(() => {
-    if (portalMode !== 'staff' || !getSupabaseConfig().url) return;
+    if (portalMode !== 'staff' || !getSupabaseConfig().url || !initialClinicalSynced.current) return;
     if (skipNextVisitsPush.current) {
       skipNextVisitsPush.current = false;
       return;
@@ -347,7 +288,7 @@ export default function App() {
   }, [visits, portalMode]);
 
   useEffect(() => {
-    if (portalMode !== 'staff' || !getSupabaseConfig().url) return;
+    if (portalMode !== 'staff' || !getSupabaseConfig().url || !initialClinicalSynced.current) return;
     if (skipNextStudentsPush.current) {
       skipNextStudentsPush.current = false;
       return;
@@ -359,13 +300,21 @@ export default function App() {
 
   // ฝั่งเจ้าหน้าที่: ส่งสถานะเตียง/ยาขึ้นคลาวด์อัตโนมัติ เพื่อให้พอร์ทัลผู้ใช้เห็นข้อมูลล่าสุด
   useEffect(() => {
-    if (portalMode !== 'staff' || !getSupabaseConfig().url) return;
-    const t = setTimeout(() => { pushBeds(beds); }, 1200);
+    if (portalMode !== 'staff' || !getSupabaseConfig().url || !initialClinicalSynced.current) return;
+    if (skipNextBedsPush.current) {
+      skipNextBedsPush.current = false;
+      return;
+    }
+    const t = setTimeout(() => { pushBeds(beds); }, 800);
     return () => clearTimeout(t);
   }, [beds, portalMode]);
   useEffect(() => {
-    if (portalMode !== 'staff' || !getSupabaseConfig().url) return;
-    const t = setTimeout(() => { pushMedicines(medicines); }, 1200);
+    if (portalMode !== 'staff' || !getSupabaseConfig().url || !initialClinicalSynced.current) return;
+    if (skipNextMedsPush.current) {
+      skipNextMedsPush.current = false;
+      return;
+    }
+    const t = setTimeout(() => { pushMedicines(medicines); }, 800);
     return () => clearTimeout(t);
   }, [medicines, portalMode]);
 
@@ -386,8 +335,8 @@ export default function App() {
       refreshRequests();
       addToast('ส่งคำขอสำเร็จ', 'ระบบส่งคำขอขึ้นฐานข้อมูลกลาง Supabase เรียบร้อยแล้ว');
     } catch (err: any) {
-      refreshRequests();
-      addToast('ส่งคำขอสำเร็จ', 'บันทึกคำขอลงในเครื่องแล้ว', 'info');
+      addToast('ส่งคำขอไม่สำเร็จ', err?.message || 'ไม่สามารถเชื่อมต่อฐานข้อมูล Supabase ได้ กรุณาลองใหม่', 'error');
+      throw err;
     }
   };
 
@@ -413,10 +362,12 @@ export default function App() {
         return;
       }
     }
-    setBeds(prev => prev.map(b => b.id === bedId ? {
+    const updatedBeds = beds.map(b => b.id === bedId ? {
       ...b, status: 'occupied', studentId: emailToId(r.email), studentName: r.name,
       symptom: r.payload?.symptom || '-', timeIn: nowTime(), requestId: r.id,
-    } : b));
+    } : b);
+    setBeds(updatedBeds);
+    pushBeds(updatedBeds);
     const nextPayload = { ...r.payload, bedId, bedName: bed.name };
     await updateRequest(r.id, { status: REQ_STATUS.APPROVED, payload: nextPayload });
     notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.APPROVED, payload: nextPayload });
@@ -424,16 +375,14 @@ export default function App() {
     addToast('อนุมัติการจองเตียง', `จัด ${bed.name} ให้ ${r.name} แล้ว`);
   };
 
-  const recordVisitFromRequest = (r: Req, statusLabel?: string, overrideBedId?: string | null) => {
+  const recordVisitFromRequest = (r: Req, statusLabel?: string, overrideBedId?: string | null, overrideBeds?: any[]) => {
     if (visits.some(v => v.requestId === r.id)) return;
     const p = r.payload || {};
     const finalId = emailToId(r.email) || `REQ-${r.id.slice(-6)}`;
     const existingStudent = students.find(s => s.id === finalId);
     const patientRoleValue = r.role || existingStudent?.role || 'นักศึกษา';
     const time = nowTime();
-    const nextNum = visits.length > 0
-      ? Math.max(...visits.map(v => parseInt((v.id || '').replace('VST-', ''), 10) || 0)) + 1
-      : 1001;
+    const visitId = `VST-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 4).toUpperCase()}`;
 
     let symptom = '-';
     let triage = 'ปกติ';
@@ -478,7 +427,7 @@ export default function App() {
 
     const knownAllergies = allergiesByEmail(r.email);
     const newVisit = {
-      id: `VST-${nextNum}`,
+      id: visitId,
       requestId: r.id,
       time,
       createdAt: new Date().toISOString(),
@@ -529,31 +478,28 @@ export default function App() {
     }
     setStudents(updatedStudents);
 
-    try {
-      localStorage.setItem(DB_KEYS.VISITS, JSON.stringify(updatedVisits));
-      localStorage.setItem(DB_KEYS.STUDENTS, JSON.stringify(updatedStudents));
-    } catch {}
-
-    if (supabaseStatus === 'connected') {
-      syncLocalToSupabase({
-        students: updatedStudents,
-        medicines,
-        visits: updatedVisits,
-        beds,
-      }).catch(() => {});
-    }
+    syncLocalToSupabase({
+      students: updatedStudents,
+      medicines,
+      visits: updatedVisits,
+      beds: overrideBeds ?? beds,
+    }).catch(() => {});
   };
 
   const finishBedRequest = async (r: Req) => {
     const bedId = r.payload?.bedId;
+    const updatedBeds = bedId
+      ? beds.map(b => b.id === bedId ? {
+          ...b, status: 'available', studentId: null, studentName: null, symptom: null, timeIn: null, requestId: null,
+        } : b)
+      : beds;
     if (bedId) {
-      setBeds(prev => prev.map(b => b.id === bedId ? {
-        ...b, status: 'available', studentId: null, studentName: null, symptom: null, timeIn: null, requestId: null,
-      } : b));
+      setBeds(updatedBeds);
+      pushBeds(updatedBeds);
     }
     await updateRequest(r.id, { status: REQ_STATUS.DONE });
     notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.DONE });
-    recordVisitFromRequest(r, 'รักษาแล้ว (จำหน่ายจากเตียง)', bedId || null);
+    recordVisitFromRequest(r, 'รักษาแล้ว (จำหน่ายจากเตียง)', bedId || null, updatedBeds);
     refreshRequests();
     addToast('จำหน่ายผู้ป่วยแล้ว', `${r.payload?.bedName || 'เตียง'} ว่างพร้อมใช้งาน • บันทึกเข้าแดชบอร์ดและประวัติการรักษาแล้ว`);
   };
@@ -673,25 +619,30 @@ export default function App() {
     });
   };
 
-  const handleAddAdminEmail = () => {
+  const handleAddAdminEmail = async () => {
     const e = adminEmailInput.trim().toLowerCase();
     if (!e.endsWith('@' + ALLOWED_DOMAIN)) {
       addToast('อีเมลไม่ถูกต้อง', 'ต้องเป็นอีเมล @' + ALLOWED_DOMAIN + ' เท่านั้น', 'warning');
       return;
     }
-    const next = Array.from(new Set([...adminEmails, e]));
-    saveLocalAdminEmails(next);
-    setAdminEmails(next);
-    addRemoteStaffEmail(e, session?.email);
+    const ok = await addRemoteStaffEmail(e, session?.email);
+    if (!ok) {
+      addToast('เพิ่มผู้ดูแลไม่สำเร็จ', 'ไม่สามารถบันทึกลงตาราง staff_users บน Supabase ได้', 'error');
+      return;
+    }
+    setAdminEmails(await fetchStaffEmails());
     setAdminEmailInput('');
     addToast('เพิ่มผู้ดูแลระบบแล้ว', e);
   };
 
-  const handleRemoveAdminEmail = (e: string) => {
-    const next = adminEmails.filter(x => x !== e);
-    saveLocalAdminEmails(next);
-    setAdminEmails(next);
-    removeRemoteStaffEmail(e);
+  const handleRemoveAdminEmail = async (e: string) => {
+    const ok = await removeRemoteStaffEmail(e);
+    if (!ok) {
+      addToast('ลบสิทธิ์ไม่สำเร็จ', 'ไม่สามารถลบออกจากตาราง staff_users บน Supabase ได้', 'error');
+      return;
+    }
+    setAdminEmails(await fetchStaffEmails());
+    addToast('ลบสิทธิ์ผู้ดูแลแล้ว', e, 'info');
   };
 
   // ---------- 2) ฟอร์มบันทึกเข้าใช้บริการ (Visit Record Form State) ----------
@@ -937,12 +888,8 @@ export default function App() {
     const finalFaculty = faculty === 'อื่นๆ' ? (customFaculty.trim() || 'อื่นๆ') : faculty;
     const finalId = patientId.trim() || (patientRole === 'นักศึกษา' ? `STD-${Date.now().toString().slice(-6)}` : `STF-${Date.now().toString().slice(-4)}`);
 
-    const nextNum = visits.length > 0
-      ? Math.max(...visits.map(v => parseInt((v.id || '').replace('VST-', ''), 10) || 0)) + 1
-      : 1001;
-
     const newVisitRecord = {
-      id: `VST-${nextNum}`,
+      id: `VST-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 4).toUpperCase()}`,
       time,
       createdAt: new Date().toISOString(),
       patientId: finalId,
@@ -1031,29 +978,17 @@ export default function App() {
     }
     setStudents(updatedStudents);
 
-    // 5. บันทึกลง LocalStorage Database
-    try {
-      localStorage.setItem(DB_KEYS.VISITS, JSON.stringify(updatedVisits));
-      localStorage.setItem(DB_KEYS.MEDICINES, JSON.stringify(updatedMeds));
-      localStorage.setItem(DB_KEYS.BEDS, JSON.stringify(updatedBeds));
-      localStorage.setItem(DB_KEYS.STUDENTS, JSON.stringify(updatedStudents));
-    } catch (err) {
-      console.error('Storage save error', err);
-    }
-
-    // ถ้าเชื่อมต่อ Supabase ไว้ ให้ซิงค์ขึ้น Cloud ด้วย
-    if (supabaseStatus === 'connected') {
-      syncLocalToSupabase({
-        students: updatedStudents,
-        medicines: updatedMeds,
-        visits: updatedVisits,
-        beds: updatedBeds
-      }).then(res => {
-        if (res.success) {
-          console.log('Auto-synced to Supabase Cloud');
-        }
-      });
-    }
+    // 5. บันทึกขึ้น Supabase Cloud ทันที
+    syncLocalToSupabase({
+      students: updatedStudents,
+      medicines: updatedMeds,
+      visits: updatedVisits,
+      beds: updatedBeds
+    }).then(res => {
+      if (!res.success) {
+        addToast('ซิงค์ข้อมูลไม่สำเร็จ', res.message, 'warning');
+      }
+    });
 
     addToast(
       '💾 บันทึกลงฐานข้อมูลสำเร็จ',
@@ -1071,6 +1006,7 @@ export default function App() {
       ...b, status: 'available', studentId: null, studentName: null, symptom: null, timeIn: null, requestId: null
     } : b);
     setBeds(updated);
+    pushBeds(updated);
     setVisits(prev => prev.map(v => (v.studentId === targetBed.studentId && v.status === 'นอนพักเตียง') ? {
       ...v, status: 'รักษาแล้ว (จำหน่ายจากเตียง)'
     } : v));
@@ -1079,19 +1015,18 @@ export default function App() {
       await updateRequest(targetBed.requestId, { status: REQ_STATUS.DONE });
       if (linkedReq) {
         notifyRequestEmail('status_updated', { ...linkedReq, status: REQ_STATUS.DONE });
-        recordVisitFromRequest(linkedReq, 'รักษาแล้ว (จำหน่ายจากเตียง)', bedId);
+        recordVisitFromRequest(linkedReq, 'รักษาแล้ว (จำหน่ายจากเตียง)', bedId, updated);
       }
       refreshRequests();
     }
-    try { localStorage.setItem(DB_KEYS.BEDS, JSON.stringify(updated)); } catch {}
     addToast('จำหน่ายผู้ป่วยสำเร็จ', `${targetBed.name} ว่างพร้อมใช้งานแล้ว`);
   };
 
   // รีเซ็ตข้อมูลเป็น 0 ทั้งหมด (Reset All Data to 0)
   const handleResetAllToZero = () => {
     setConfirmDialog({
-      title: 'รีเซ็ตข้อมูลทั้งหมดเป็น 0',
-      message: 'ยืนยันต้องการรีเซ็ตข้อมูลทั้งหมดเป็น 0 หรือไม่?\n• ยอดผู้เข้ารับบริการจะกลายเป็น 0\n• เตียงพักฟื้นจะว่างทั้งหมด\n• ล้างประวัติการรักษาทั้งหมด',
+      title: 'รีเซ็ตข้อมูลทั้งหมดบนฐานข้อมูลเป็น 0',
+      message: 'ยืนยันต้องการรีเซ็ตข้อมูลทั้งหมดบน Supabase Cloud เป็น 0 หรือไม่?\n• ยอดผู้เข้ารับบริการจะกลายเป็น 0\n• เตียงพักฟื้นจะว่างทั้งหมด\n• ล้างประวัติการรักษาและทะเบียนผู้ป่วยทั้งหมด',
       confirmLabel: 'ยืนยันรีเซ็ตข้อมูล',
       danger: true,
       onConfirm: () => {
@@ -1100,15 +1035,11 @@ export default function App() {
         setStudents([]);
         setBeds(cleanBeds);
         setMedicines(INITIAL_MEDICINES);
-        try {
-          localStorage.setItem(DB_KEYS.VISITS, JSON.stringify([]));
-          localStorage.setItem(DB_KEYS.STUDENTS, JSON.stringify([]));
-          localStorage.setItem(DB_KEYS.BEDS, JSON.stringify(cleanBeds));
-          localStorage.setItem(DB_KEYS.MEDICINES, JSON.stringify(INITIAL_MEDICINES));
-        } catch {}
         clearRemoteVisitsAndStudents();
+        pushBeds(cleanBeds);
+        pushMedicines(INITIAL_MEDICINES);
         resetVisitForm();
-        addToast('รีเซ็ตข้อมูลสำเร็จ', 'ข้อมูลระบบถูกรีเซ็ตเป็น 0 ทั้งหมดเรียบร้อยแล้ว', 'info');
+        addToast('รีเซ็ตข้อมูลสำเร็จ', 'ข้อมูลระบบบน Supabase ถูกรีเซ็ตเป็น 0 ทั้งหมดเรียบร้อยแล้ว', 'info');
       },
     });
   };
@@ -1118,13 +1049,9 @@ export default function App() {
     setVisits(DEMO_VISITS);
     setStudents(DEMO_STUDENTS);
     setBeds(DEMO_BEDS);
-    try {
-      localStorage.setItem(DB_KEYS.VISITS, JSON.stringify(DEMO_VISITS));
-      localStorage.setItem(DB_KEYS.STUDENTS, JSON.stringify(DEMO_STUDENTS));
-      localStorage.setItem(DB_KEYS.BEDS, JSON.stringify(DEMO_BEDS));
-    } catch {}
+    syncLocalToSupabase({ students: DEMO_STUDENTS, medicines, visits: DEMO_VISITS, beds: DEMO_BEDS });
     resetVisitForm();
-    addToast('โหลดข้อมูลตัวอย่างสำเร็จ', 'นำเข้าชุดข้อมูลสาธิตสำหรับทดสอบระบบเรียบร้อย');
+    addToast('โหลดข้อมูลตัวอย่างสำเร็จ', 'นำเข้าชุดข้อมูลสาธิตขึ้น Supabase เรียบร้อยแล้ว');
   };
 
   // AI Symptom Checker Execution
@@ -1194,8 +1121,7 @@ export default function App() {
   };
 
   // Supabase Handlers
-  const handleSaveSupabaseConfig = async () => {
-    saveSupabaseConfig(supabaseUrl, supabaseKey);
+  const handleTestSupabase = async () => {
     setIsTestingSupabase(true);
     const res = await testSupabaseConnection();
     setIsTestingSupabase(false);
@@ -1348,7 +1274,7 @@ export default function App() {
       <LoginPage
         darkMode={darkMode}
         onToggleDark={() => setDarkMode(!darkMode)}
-        onGoogle={handleGoogleLogin}error={authError}
+        onGoogle={handleGoogleLogin} error={authError}
         loading={loginLoading || (!authReady && !!cfg.url)}
         configured={!!(cfg.url && cfg.key)}/>
     );
@@ -4060,35 +3986,27 @@ export default function App() {
 
                     <div className="space-y-3 pt-1 text-xs">
                       <div>
-                        <label className={`block font-semibold mb-1 ${theme.heading}`}>Supabase Project URL</label>
+                        <label className={`block font-semibold mb-1 ${theme.heading}`}>Supabase Project URL (ตั้งค่าผ่าน Environment Variable)</label>
                         <input
                           type="text"
-                          placeholder="https://your-project.supabase.co"
-                          value={supabaseUrl}
-                          onChange={e => setSupabaseUrl(e.target.value)}
-                          className={`w-full min-h-[42px] p-2.5 rounded-xl border font-mono ${theme.inputBg}`}
+                          readOnly
+                          value={supabaseConfig.url}
+                          className={`w-full min-h-[42px] p-2.5 rounded-xl border font-mono opacity-80 ${theme.inputBg}`}
                         />
                       </div>
-                      <div>
-                        <label className={`block font-semibold mb-1 ${theme.heading}`}>Supabase Anon Public API Key</label>
-                        <input
-                          type="password"
-                          placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-                          value={supabaseKey}
-                          onChange={e => setSupabaseKey(e.target.value)}
-                          className={`w-full min-h-[42px] p-2.5 rounded-xl border font-mono ${theme.inputBg}`}
-                        />
-                      </div>
+                      <p className={`text-[11px] ${theme.subText}`}>
+                        ระบบเชื่อมต่อและบันทึกข้อมูลทั้งหมดขึ้น Supabase Cloud โดยตรง (ไม่เก็บข้อมูลฐานข้อมูลไว้ใน LocalStorage)
+                      </p>
                     </div>
 
                     <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 pt-1">
                       <button
-                        onClick={handleSaveSupabaseConfig}
+                        onClick={handleTestSupabase}
                         disabled={isTestingSupabase}
                         className="min-h-[42px] px-4 py-2 rounded-xl bg-teal-600 text-white font-bold text-xs hover:bg-teal-700 transition-all flex items-center justify-center gap-1.5 shadow-md shadow-teal-600/20"
                       >
                         {isTestingSupabase ? <RefreshCw className="animate-spin" size={14} /> : <Check size={14} />}
-                        <span>บันทึก & ทดสอบเชื่อมต่อ</span>
+                        <span>ทดสอบการเชื่อมต่อ</span>
                       </button>
 
                       <button
@@ -4110,10 +4028,10 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* จัดการฐานข้อมูลภายในเครื่อง */}
+                  {/* จัดการข้อมูลบนฐานข้อมูล Supabase */}
                   <div className={`p-4 sm:p-6 rounded-2xl border ${theme.card} space-y-4`}>
-                    <h3 className={`font-bold text-sm sm:text-base ${theme.heading}`}>จัดการฐานข้อมูลภายในเครื่อง (Local Database Management)</h3>
-                    <p className={`text-xs ${theme.subText}`}>ระบบจัดเก็บข้อมูลใน Local Storage Database ของเบราว์เซอร์อย่างถาวร</p>
+                    <h3 className={`font-bold text-sm sm:text-base ${theme.heading}`}>จัดการข้อมูลบนฐานข้อมูล (Supabase Cloud)</h3>
+                    <p className={`text-xs ${theme.subText}`}>ดำเนินการโดยตรงกับฐานข้อมูลกลาง Supabase PostgreSQL (มีผลกับทุกอุปกรณ์)</p>
                     
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                       <button
@@ -4155,13 +4073,13 @@ export default function App() {
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {getVisibleAdminEmails().length === 0 ? (
+                    {Array.from(new Set([...getEnvAdminEmails(), ...adminEmails])).length === 0 ? (
                       <span className={`text-xs ${theme.subText}`}>ใช้บัญชีผู้ดูแลระบบหลัก (ยังไม่ได้เพิ่มอีเมลเจ้าหน้าที่เพิ่มเติม)</span>
                     ) : (
-                      getVisibleAdminEmails().map(e => (
+                      Array.from(new Set([...getEnvAdminEmails(), ...adminEmails])).map(e => (
                         <span key={e} className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/20 flex items-center gap-2">
                           <span className="break-all">{e}</span>
-                          {adminEmails.includes(e) && (
+                          {adminEmails.includes(e) && e !== session?.email?.toLowerCase() && (
                             <button
                               onClick={() => handleRemoveAdminEmail(e)}
                               className="p-1 rounded-lg text-rose-500 hover:bg-rose-500/10 shrink-0"
@@ -4188,7 +4106,7 @@ export default function App() {
                       เพิ่มผู้ดูแล
                     </button>
                   </div>
-                  <p className={`text-[11px] ${theme.subText}`}>รายการที่เพิ่มจะบันทึกในเบราว์เซอร์นี้ หากต้องการให้ใช้ได้ทุกเครื่อง ให้กำหนดตัวแปร VITE_ADMIN_EMAILS ใน Vercel</p>
+                  <p className={`text-[11px] ${theme.subText}`}>รายการที่เพิ่มจะบันทึกในตาราง staff_users บน Supabase Cloud ทันทีและใช้ได้กับทุกอุปกรณ์</p>
                 </div>
               )}
 
@@ -4307,9 +4225,8 @@ export default function App() {
                   }
                   const merged = Array.from(map.values());
                   setStudents(merged);
-                  try { localStorage.setItem(DB_KEYS.STUDENTS, JSON.stringify(merged)); } catch {}
-                  if (supabaseStatus === 'connected') pushStudents(merged);
-                  addToast('นำเข้าข้อมูลสำเร็จ', `อัปเดตและเพิ่มรายชื่อผู้ใช้บริการ ${importPreview.rows.length} รายการเรียบร้อยแล้ว`);
+                  pushStudents(merged);
+                  addToast('นำเข้าข้อมูลสำเร็จ', `อัปเดตและเพิ่มรายชื่อผู้ใช้บริการ ${importPreview.rows.length} รายการขึ้น Supabase เรียบร้อยแล้ว`);
                   setImportPreview(null);
                   if (importFileRef.current) importFileRef.current.value = '';
                 };

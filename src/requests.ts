@@ -26,15 +26,6 @@ export const REQ_STATUS = {
   DONE: 'เสร็จสิ้น',
 };
 
-const LS_KEY = 'unicare_requests_v1';
-
-const readLocal = (): Req[] => {
-  try { return JSON.parse(localStorage.getItem(LS_KEY) || '[]'); } catch { return []; }
-};
-const writeLocal = (list: Req[]) => {
-  try { localStorage.setItem(LS_KEY, JSON.stringify(list)); } catch {}
-};
-
 const toRow = (r: Req) => ({
   id: r.id, type: r.type, status: r.status,
   requester_email: r.email, requester_name: r.name, requester_role: r.role,
@@ -48,26 +39,20 @@ const fromRow = (x: any): Req => ({
   createdAt: x.created_at, updatedAt: x.updated_at || x.created_at,
 });
 
-const sortDesc = (a: Req, b: Req) => (a.createdAt < b.createdAt ? 1 : -1);
-
 export async function listRequests(): Promise<Req[]> {
   const sb = getSupabase();
-  if (sb) {
-    try {
-      const { data, error } = await sb.from('requests').select('*').order('created_at', { ascending: false }).limit(500);
-      if (!error && data) {
-        const mapped = data.map(fromRow);
-        writeLocal(mapped);
-        return mapped;
-      }
-      if (error) {
-        console.error('Error fetching requests from Supabase:', error);
-      }
-    } catch (err) {
-      console.error('Exception fetching requests from Supabase:', err);
+  if (!sb) return [];
+  try {
+    const { data, error } = await sb.from('requests').select('*').order('created_at', { ascending: false }).limit(500);
+    if (error) {
+      console.error('Error fetching requests from Supabase:', error);
+      return [];
     }
+    return (data || []).map(fromRow);
+  } catch (err) {
+    console.error('Exception fetching requests from Supabase:', err);
+    return [];
   }
-  return readLocal().sort(sortDesc);
 }
 
 export async function notifyRequestEmail(event: 'created' | 'status_updated', request: Req): Promise<void> {
@@ -89,6 +74,8 @@ export async function notifyRequestEmail(event: 'created' | 'status_updated', re
 }
 
 export async function createRequest(input: { type: ReqType; email: string; name: string; role: string; payload: any }): Promise<Req> {
+  const sb = getSupabase();
+  if (!sb) throw new Error('ยังไม่ได้เชื่อมต่อฐานข้อมูล Supabase');
   const now = new Date().toISOString();
   const req: Req = {
     id: 'REQ-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase(),
@@ -96,46 +83,28 @@ export async function createRequest(input: { type: ReqType; email: string; name:
     email: input.email, name: input.name, role: input.role,
     payload: input.payload, adminNote: '', createdAt: now, updatedAt: now,
   };
-  const sb = getSupabase();
-  if (sb) {
-    try {
-      const { error } = await sb.from('requests').insert(toRow(req));
-      if (error) {
-        console.error('Supabase request insert error:', error);
-        throw new Error(error.message || 'ไม่สามารถส่งคำขอขึ้นคลาวด์ได้');
-      }
-      writeLocal([req, ...readLocal().filter(r => r.id !== req.id)]);
-      notifyRequestEmail('created', req);
-      return req;
-    } catch (err) {
-      console.error('Failed to save request to Supabase:', err);
-      writeLocal([req, ...readLocal().filter(r => r.id !== req.id)]);
-      throw err;
-    }
+  const { error } = await sb.from('requests').insert(toRow(req));
+  if (error) {
+    console.error('Supabase request insert error:', error);
+    throw new Error(error.message || 'ไม่สามารถส่งคำขอขึ้นฐานข้อมูล Supabase ได้');
   }
-  writeLocal([req, ...readLocal()]);
   notifyRequestEmail('created', req);
   return req;
 }
 
 export async function updateRequest(id: string, patch: Partial<Pick<Req, 'status' | 'adminNote' | 'payload'>>): Promise<void> {
-  const updatedAt = new Date().toISOString();
   const sb = getSupabase();
-  if (sb) {
-    try {
-      const row: any = { updated_at: updatedAt };
-      if (patch.status !== undefined) row.status = patch.status;
-      if (patch.adminNote !== undefined) row.admin_note = patch.adminNote;
-      if (patch.payload !== undefined) row.payload = patch.payload;
-      const { error } = await sb.from('requests').update(row).eq('id', id);
-      if (error) {
-        console.error('Supabase request update error:', error);
-      }
-    } catch (err) {
-      console.error('Failed to update request on Supabase:', err);
-    }
+  if (!sb) throw new Error('ยังไม่ได้เชื่อมต่อฐานข้อมูล Supabase');
+  const updatedAt = new Date().toISOString();
+  const row: any = { updated_at: updatedAt };
+  if (patch.status !== undefined) row.status = patch.status;
+  if (patch.adminNote !== undefined) row.admin_note = patch.adminNote;
+  if (patch.payload !== undefined) row.payload = patch.payload;
+  const { error } = await sb.from('requests').update(row).eq('id', id);
+  if (error) {
+    console.error('Supabase request update error:', error);
+    throw new Error(error.message || 'ไม่สามารถอัปเดตคำขอใน Supabase ได้');
   }
-  writeLocal(readLocal().map(r => (r.id === id ? { ...r, ...patch, updatedAt } : r)));
 }
 
 // โหลดคำขอแบบอัปเดตอัตโนมัติ (Supabase Realtime + Polling สำรอง)
@@ -171,13 +140,8 @@ export function useRequests(enabled: boolean, intervalMs = 4000) {
     // 2. Polling สำรองเพื่อความมั่นใจ 100%
     const t = setInterval(refresh, intervalMs);
 
-    // 3. LocalStorage Event (ข้ามแท็บในเครื่องเดียวกัน)
-    const onStorage = (e: StorageEvent) => { if (e.key === LS_KEY) refresh(); };
-    window.addEventListener('storage', onStorage);
-
     return () => {
       clearInterval(t);
-      window.removeEventListener('storage', onStorage);
       if (channel && sb) {
         sb.removeChannel(channel);
       }
