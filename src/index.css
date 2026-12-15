@@ -58,3 +58,12 @@ body,
   width: 0 !important;
   height: 0 !important;
 }
+
+/* ลายจุดจางๆ สไตล์ระบบการแพทย์สำหรับพื้นหลัง Dashboard และ Student Portal */
+.bg-ksucare-grid {
+  background-image: radial-gradient(rgba(31, 104, 181, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.dark .bg-ksucare-grid {
+  background-image: radial-gradient(rgba(85, 161, 224, 0.08) 1px, transparent 1px);
+}

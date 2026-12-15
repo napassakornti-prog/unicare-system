@@ -1285,8 +1285,12 @@ export default function App() {
   // =========================================================================
   if (portalMode === 'student' && session) {
     return (
-      <div className={`min-h-screen flex flex-col transition-colors duration-300 ${theme.bg}`}>
-        <header className={`h-16 border-b px-4 sm:px-6 lg:px-8 flex items-center justify-between backdrop-blur-md ${theme.header}`}>
+      <div className={`min-h-screen flex flex-col relative overflow-x-hidden transition-colors duration-300 bg-ksucare-grid ${theme.bg}`}>
+        <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+          <div className="absolute -top-32 -right-32 w-[28rem] h-[28rem] rounded-full bg-teal-500/[0.06] dark:bg-teal-400/[0.06] blur-3xl" />
+          <div className="absolute -bottom-32 -left-32 w-[26rem] h-[26rem] rounded-full bg-sky-500/[0.06] dark:bg-sky-400/[0.05] blur-3xl" />
+        </div>
+        <header className={`relative z-10 h-16 border-b px-4 sm:px-6 lg:px-8 flex items-center justify-between backdrop-blur-md ${theme.header}`}>
           <div className="flex items-center gap-2.5 sm:gap-3">
             <button
               type="button"
@@ -1333,7 +1337,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 w-full">
+        <main className="relative z-10 flex-1 p-4 sm:p-6 lg:p-8 w-full">
           <StudentPortal
             user={session}
             theme={theme}
@@ -1370,7 +1374,11 @@ export default function App() {
   // VIEW C: NURSING STAFF & ADMIN DASHBOARD (มุมมองเจ้าหน้าที่ห้องพยาบาล)
   // =========================================================================
   return (
-    <div className={`flex h-[100dvh] font-sans overflow-hidden transition-colors duration-300 ${theme.bg}`}>
+    <div className={`relative flex h-[100dvh] font-sans overflow-hidden transition-colors duration-300 bg-ksucare-grid ${theme.bg}`}>
+      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+        <div className="absolute -top-28 right-10 w-[26rem] h-[26rem] rounded-full bg-teal-500/[0.06] dark:bg-teal-400/[0.06] blur-3xl" />
+        <div className="absolute -bottom-28 left-48 w-[24rem] h-[24rem] rounded-full bg-sky-500/[0.05] dark:bg-sky-400/[0.05] blur-3xl" />
+      </div>
 
       {/* MOBILE SLIDE-OUT DRAWER (< 1024px) */}
       {mobileMenuOpen && (

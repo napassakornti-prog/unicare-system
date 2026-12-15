@@ -247,7 +247,7 @@ export default function LoginPage({
     : 'กรอกอีเมลเพื่อรับลิงก์ตั้งรหัสผ่านใหม่';
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 sm:p-8 bg-gradient-to-br from-teal-900 via-teal-700 to-teal-400 relative overflow-hidden">
+    <div className="min-h-screen flex items-center justify-center p-4 sm:p-8 bg-teal-950 relative overflow-hidden">
       <style>{`
         @keyframes uc-pop { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
         @keyframes uc-sheet { from { transform: translateY(100%); } to { transform: none; } }
@@ -256,12 +256,19 @@ export default function LoginPage({
         .animate-sheet { animation: uc-sheet .22s ease-out; }
         .animate-fade-in { animation: uc-fade .25s ease-out; }
       `}</style>
-      <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-white/10 blur-2xl"></div>
-      <div className="absolute -bottom-40 -right-24 w-[28rem] h-[28rem] rounded-full bg-teal-300/20 blur-2xl"></div>
+      {/* ภาพพื้นหลังมหาวิทยาลัยกาฬสินธุ์ + Overlay สีฟ้าคราม */}
+      <img
+        src="/images/ksu-campus.jpg"
+        alt="มหาวิทยาลัยกาฬสินธุ์"
+        className="absolute inset-0 w-full h-full object-cover object-center scale-105"
+      />
+      <div className="absolute inset-0 bg-gradient-to-br from-teal-950/80 via-teal-900/65 to-slate-950/75 backdrop-blur-[2px]" />
+      <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-sky-400/15 blur-3xl pointer-events-none"></div>
+      <div className="absolute -bottom-40 -right-24 w-[28rem] h-[28rem] rounded-full bg-teal-300/15 blur-3xl pointer-events-none"></div>
 
       <button
         onClick={onToggleDark}
-        className="absolute top-4 right-4 p-2.5 rounded-xl bg-white/15 text-white hover:bg-white/25 transition-all"
+        className="absolute z-10 top-4 right-4 p-2.5 rounded-xl bg-white/15 backdrop-blur-md border border-white/20 text-white hover:bg-white/25 transition-all"
         title="สลับโหมดมืด/สว่าง"
       >
         {darkMode ? <Sun size={16} /> : <Moon size={16} />}
