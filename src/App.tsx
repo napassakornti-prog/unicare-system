@@ -710,6 +710,7 @@ export default function App() {
   const [popupInput, setPopupInput] = useState('');
   const [popupTyping, setPopupTyping] = useState(false);
   const popupBottomRef = useRef<HTMLDivElement>(null);
+  const chipsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (showAiPopup) {
@@ -4426,38 +4427,58 @@ export default function App() {
               <div ref={popupBottomRef} />
             </div>
 
-            {/* Quick Consultation & Lookup Chips */}
-            <div className={`p-2 border-t overflow-x-auto flex gap-1.5 custom-scrollbar ${darkMode ? 'border-slate-800 bg-slate-900/60' : 'border-slate-100 bg-slate-50/60'}`}>
+            {/* Quick Consultation & Lookup Chips with Scrollbar & Arrows */}
+            <div className={`px-1.5 py-2 border-t flex items-center gap-1 ${darkMode ? 'border-slate-800 bg-slate-900/60' : 'border-slate-100 bg-slate-50/60'}`}>
               <button
                 type="button"
-                onClick={() => handleRunAiSymptomChecker()}
-                disabled={aiAnalyzing}
-                className="whitespace-nowrap text-[10px] font-bold px-2.5 py-1.5 rounded-full bg-teal-600 text-white hover:bg-teal-700 transition-all shrink-0"
+                onClick={() => chipsRef.current?.scrollBy({ left: -160, behavior: 'smooth' })}
+                className={`w-7 h-7 rounded-full border flex items-center justify-center shrink-0 transition-colors ${darkMode ? 'border-slate-700 text-slate-300 hover:bg-slate-800' : 'border-slate-200 text-slate-600 hover:bg-white'}`}
+                title="เลื่อนซ้าย"
+                aria-label="เลื่อนซ้าย"
               >
-                {aiAnalyzing ? 'กำลังวิเคราะห์...' : '✨ วิเคราะห์อาการในฟอร์ม'}
+                <ChevronLeft size={14} />
               </button>
-              <button
-                type="button"
-                onClick={startInterview}
-                className="whitespace-nowrap text-[10px] font-bold px-2.5 py-1.5 rounded-full border border-teal-500/40 text-teal-700 dark:text-teal-300 hover:bg-teal-500/15 transition-all shrink-0"
-              >
-                💬 ซักประวัติ (5 ข้อ)
-              </button>
-              {[
-                'ใครนอนเตียงอยู่บ้าง',
-                'รายชื่อคนแพ้ยา',
-                'ยาอะไรใกล้หมดบ้าง',
-                'สรุปสต็อกยาทั้งหมด',
-              ].map(q => (
+              <div ref={chipsRef} className="flex-1 overflow-x-auto flex gap-1.5 pb-1.5 visible-h-scrollbar">
                 <button
-                  key={q}
                   type="button"
-                  onClick={() => sendPopupMessage(q)}
-                  className="whitespace-nowrap text-[10px] px-2.5 py-1.5 rounded-full border border-teal-500/30 bg-teal-500/5 text-teal-700 dark:text-teal-300 hover:bg-teal-500/15 transition-all shrink-0"
+                  onClick={() => handleRunAiSymptomChecker()}
+                  disabled={aiAnalyzing}
+                  className="whitespace-nowrap text-[10px] font-bold px-2.5 py-1.5 rounded-full bg-teal-600 text-white hover:bg-teal-700 transition-all shrink-0"
                 >
-                  + {q}
+                  {aiAnalyzing ? 'กำลังวิเคราะห์...' : '✨ วิเคราะห์อาการในฟอร์ม'}
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={startInterview}
+                  className="whitespace-nowrap text-[10px] font-bold px-2.5 py-1.5 rounded-full border border-teal-500/40 text-teal-700 dark:text-teal-300 hover:bg-teal-500/15 transition-all shrink-0"
+                >
+                  💬 ซักประวัติ (5 ข้อ)
+                </button>
+                {[
+                  'ใครนอนเตียงอยู่บ้าง',
+                  'รายชื่อคนแพ้ยา',
+                  'ยาอะไรใกล้หมดบ้าง',
+                  'สรุปสต็อกยาทั้งหมด',
+                ].map(q => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => sendPopupMessage(q)}
+                    className="whitespace-nowrap text-[10px] px-2.5 py-1.5 rounded-full border border-teal-500/30 bg-teal-500/5 text-teal-700 dark:text-teal-300 hover:bg-teal-500/15 transition-all shrink-0"
+                  >
+                    + {q}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => chipsRef.current?.scrollBy({ left: 160, behavior: 'smooth' })}
+                className={`w-7 h-7 rounded-full border flex items-center justify-center shrink-0 transition-colors ${darkMode ? 'border-slate-700 text-slate-300 hover:bg-slate-800' : 'border-slate-200 text-slate-600 hover:bg-white'}`}
+                title="เลื่อนขวา"
+                aria-label="เลื่อนขวา"
+              >
+                <ChevronRight size={14} />
+              </button>
             </div>
 
             {/* Input Bar */}

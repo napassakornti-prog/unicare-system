@@ -67,3 +67,25 @@ body,
 .dark .bg-ksucare-grid {
   background-image: radial-gradient(rgba(85, 161, 224, 0.08) 1px, transparent 1px);
 }
+
+/* แสดงแถบเลื่อนแนวนอนแบบบางเฉพาะจุดที่ต้องการ (เช่น แถบปุ่มลัด AI) */
+.visible-h-scrollbar {
+  scrollbar-width: thin !important;
+  scrollbar-color: rgba(47, 130, 207, 0.45) transparent !important;
+}
+.visible-h-scrollbar::-webkit-scrollbar {
+  display: block !important;
+  height: 5px !important;
+}
+.visible-h-scrollbar::-webkit-scrollbar-track {
+  display: block !important;
+  background: transparent !important;
+}
+.visible-h-scrollbar::-webkit-scrollbar-thumb {
+  display: block !important;
+  background: rgba(47, 130, 207, 0.45) !important;
+  border-radius: 9999px !important;
+}
+.visible-h-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(31, 104, 181, 0.75) !important;
+}
