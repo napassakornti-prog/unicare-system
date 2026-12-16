@@ -366,13 +366,23 @@ export default function App() {
       ...b, status: 'occupied', studentId: emailToId(r.email), studentName: r.name,
       symptom: r.payload?.symptom || '-', timeIn: nowTime(), requestId: r.id,
     } : b);
-    setBeds(updatedBeds);
-    pushBeds(updatedBeds);
-    const nextPayload = { ...r.payload, bedId, bedName: bed.name };
-    await updateRequest(r.id, { status: REQ_STATUS.APPROVED, payload: nextPayload });
-    notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.APPROVED, payload: nextPayload });
-    refreshRequests();
-    addToast('อนุมัติการจองเตียง', `จัด ${bed.name} ให้ ${r.name} แล้ว`);
+    try {
+      const nextPayload = { ...r.payload, bedId, bedName: bed.name };
+      await updateRequest(r.id, { status: REQ_STATUS.APPROVED, payload: nextPayload });
+      const bedOk = await pushBeds(updatedBeds);
+      if (!bedOk) {
+        addToast('บันทึกสถานะเตียงไม่สำเร็จ', 'ไม่สามารถอัปเดตตาราง beds บน Supabase ได้ (ตรวจสอบสิทธิ์ staff_users)', 'error');
+        refreshRequests();
+        return;
+      }
+      skipNextBedsPush.current = true;
+      setBeds(updatedBeds);
+      notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.APPROVED, payload: nextPayload });
+      refreshRequests();
+      addToast('อนุมัติการจองเตียง', `จัด ${bed.name} ให้ ${r.name} แล้ว`);
+    } catch (err: any) {
+      addToast('อนุมัติคำขอไม่สำเร็จ', err?.message || 'ไม่สามารถบันทึกข้อมูลลง Supabase ได้', 'error');
+    }
   };
 
   const recordVisitFromRequest = (r: Req, statusLabel?: string, overrideBedId?: string | null, overrideBeds?: any[]) => {
@@ -493,29 +503,45 @@ export default function App() {
           ...b, status: 'available', studentId: null, studentName: null, symptom: null, timeIn: null, requestId: null,
         } : b)
       : beds;
-    if (bedId) {
-      setBeds(updatedBeds);
-      pushBeds(updatedBeds);
+    try {
+      await updateRequest(r.id, { status: REQ_STATUS.DONE });
+      if (bedId) {
+        const bedOk = await pushBeds(updatedBeds);
+        if (!bedOk) {
+          addToast('คืนเตียงบนคลาวด์ไม่สำเร็จ', 'ไม่สามารถอัปเดตตาราง beds บน Supabase ได้', 'error');
+          return;
+        }
+        skipNextBedsPush.current = true;
+        setBeds(updatedBeds);
+      }
+      notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.DONE });
+      recordVisitFromRequest(r, 'รักษาแล้ว (จำหน่ายจากเตียง)', bedId || null, updatedBeds);
+      refreshRequests();
+      addToast('จำหน่ายผู้ป่วยแล้ว', `${r.payload?.bedName || 'เตียง'} ว่างพร้อมใช้งาน • บันทึกเข้าแดชบอร์ดและประวัติการรักษาแล้ว`);
+    } catch (err: any) {
+      addToast('จำหน่ายผู้ป่วยไม่สำเร็จ', err?.message || 'ไม่สามารถอัปเดตข้อมูลบน Supabase ได้', 'error');
     }
-    await updateRequest(r.id, { status: REQ_STATUS.DONE });
-    notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.DONE });
-    recordVisitFromRequest(r, 'รักษาแล้ว (จำหน่ายจากเตียง)', bedId || null, updatedBeds);
-    refreshRequests();
-    addToast('จำหน่ายผู้ป่วยแล้ว', `${r.payload?.bedName || 'เตียง'} ว่างพร้อมใช้งาน • บันทึกเข้าแดชบอร์ดและประวัติการรักษาแล้ว`);
   };
 
   const finalizeApproveMedicine = async (r: Req, items: any[]) => {
-    setMedicines(prev => prev.map(m => {
+    const updatedMeds = medicines.map(m => {
       const it = items.find(i => i.id === m.id || i.name === m.name);
       if (!it) return m;
       const stock = m.stock - it.qty;
       return { ...m, stock, status: getStockStatus({ stock, min: m.min }) };
-    }));
+    });
     const adminNote = 'อนุมัติแล้ว กรุณารับยาที่ห้องพยาบาล';
-    await updateRequest(r.id, { status: REQ_STATUS.APPROVED, adminNote });
-    notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.APPROVED, adminNote });
-    refreshRequests();
-    addToast('อนุมัติคำขอยา', `ตัดสต็อกยาให้ ${r.name} แล้ว`);
+    try {
+      await updateRequest(r.id, { status: REQ_STATUS.APPROVED, adminNote });
+      await pushMedicines(updatedMeds);
+      skipNextMedsPush.current = true;
+      setMedicines(updatedMeds);
+      notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.APPROVED, adminNote });
+      refreshRequests();
+      addToast('อนุมัติคำขอยา', `ตัดสต็อกยาให้ ${r.name} แล้ว`);
+    } catch (err: any) {
+      addToast('อนุมัติคำขอยาไม่สำเร็จ', err?.message || 'ไม่สามารถบันทึกข้อมูลลง Supabase ได้', 'error');
+    }
   };
 
   const approveMedicineRequest = async (r: Req) => {
@@ -551,44 +577,56 @@ export default function App() {
     const p = r.payload || {};
     const severe = String(p.severity || '').includes('รุนแรงมาก');
     const detail = { drugName: p.drugName, drugFamily: p.drugFamily, reaction: p.reaction, severity: p.severity, verified: true, source: 'student' };
-    setStudents(prev => {
-      const ex = prev.find(s => s.id === id);
-      if (ex) {
-        return prev.map(s => s.id === id ? {
-          ...s,
-          allergies: Array.from(new Set([...(s.allergies || []), p.drugName])),
-          allergyReaction: p.reaction || s.allergyReaction,
-          severeAllergies: s.severeAllergies || severe,
-          allergyDetails: [...(s.allergyDetails || []), detail],
-        } : s);
-      }
-      return [...prev, {
-        id, role: 'นักศึกษา', name: r.name, firstName: r.name, lastName: '', faculty: '', department: '', year: '',
-        blood: 'ไม่ระบุ', phone: '', allergies: [p.drugName], allergyReaction: p.reaction || '',
-        severeAllergies: severe, allergyDetails: [detail], visitsCount: 0,
-      }];
-    });
-    await updateRequest(r.id, { status: REQ_STATUS.APPROVED });
-    notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.APPROVED });
-    refreshRequests();
-    addToast('ยืนยันประวัติแพ้ยา', `บันทึก ${p.drugName} ของ ${r.name} เข้าระบบแล้ว`);
+    try {
+      await updateRequest(r.id, { status: REQ_STATUS.APPROVED });
+      setStudents(prev => {
+        const ex = prev.find(s => s.id === id);
+        if (ex) {
+          return prev.map(s => s.id === id ? {
+            ...s,
+            allergies: Array.from(new Set([...(s.allergies || []), p.drugName])),
+            allergyReaction: p.reaction || s.allergyReaction,
+            severeAllergies: s.severeAllergies || severe,
+            allergyDetails: [...(s.allergyDetails || []), detail],
+          } : s);
+        }
+        return [...prev, {
+          id, role: 'นักศึกษา', name: r.name, firstName: r.name, lastName: '', faculty: '', department: '', year: '',
+          blood: 'ไม่ระบุ', phone: '', allergies: [p.drugName], allergyReaction: p.reaction || '',
+          severeAllergies: severe, allergyDetails: [detail], visitsCount: 0,
+        }];
+      });
+      notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.APPROVED });
+      refreshRequests();
+      addToast('ยืนยันประวัติแพ้ยา', `บันทึก ${p.drugName} ของ ${r.name} เข้าระบบแล้ว`);
+    } catch (err: any) {
+      addToast('ยืนยันประวัติแพ้ยาไม่สำเร็จ', err?.message || 'ไม่สามารถบันทึกข้อมูลลง Supabase ได้', 'error');
+    }
   };
 
   const rejectRequest = async (r: Req, note: string) => {
-    await updateRequest(r.id, { status: REQ_STATUS.REJECTED, adminNote: note });
-    notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.REJECTED, adminNote: note });
-    refreshRequests();
-    addToast('ปฏิเสธคำขอแล้ว', r.name);
+    try {
+      await updateRequest(r.id, { status: REQ_STATUS.REJECTED, adminNote: note });
+      notifyRequestEmail('status_updated', { ...r, status: REQ_STATUS.REJECTED, adminNote: note });
+      refreshRequests();
+      addToast('ปฏิเสธคำขอแล้ว', r.name);
+    } catch (err: any) {
+      addToast('ปฏิเสธคำขอไม่สำเร็จ', err?.message || 'ไม่สามารถอัปเดตข้อมูลบน Supabase ได้', 'error');
+    }
   };
 
   const setRequestStatus = async (r: Req, status: string) => {
-    await updateRequest(r.id, { status });
-    notifyRequestEmail('status_updated', { ...r, status });
-    if (status === REQ_STATUS.DONE) {
-      recordVisitFromRequest(r);
-      addToast('ดำเนินการเสร็จสิ้น', `บันทึกเคสของ ${r.name} เข้ารายการผู้รับบริการ (แดชบอร์ด & บันทึกการรักษา) แล้ว`);
+    try {
+      await updateRequest(r.id, { status });
+      notifyRequestEmail('status_updated', { ...r, status });
+      if (status === REQ_STATUS.DONE) {
+        recordVisitFromRequest(r);
+        addToast('ดำเนินการเสร็จสิ้น', `บันทึกเคสของ ${r.name} เข้ารายการผู้รับบริการ (แดชบอร์ด & บันทึกการรักษา) แล้ว`);
+      }
+      refreshRequests();
+    } catch (err: any) {
+      addToast('อัปเดตสถานะไม่สำเร็จ', err?.message || 'ไม่สามารถอัปเดตข้อมูลบน Supabase ได้', 'error');
     }
-    refreshRequests();
   };
 
   const handleAddBed = () => {
@@ -1003,19 +1041,26 @@ export default function App() {
     const updated = beds.map(b => b.id === bedId ? {
       ...b, status: 'available', studentId: null, studentName: null, symptom: null, timeIn: null, requestId: null
     } : b);
+    const bedOk = await pushBeds(updated);
+    if (!bedOk) {
+      addToast('คืนเตียงไม่สำเร็จ', 'ไม่สามารถอัปเดตสถานะเตียงบน Supabase ได้', 'error');
+      return;
+    }
+    skipNextBedsPush.current = true;
     setBeds(updated);
-    pushBeds(updated);
     setVisits(prev => prev.map(v => (v.studentId === targetBed.studentId && v.status === 'นอนพักเตียง') ? {
       ...v, status: 'รักษาแล้ว (จำหน่ายจากเตียง)'
     } : v));
     if (targetBed.requestId) {
       const linkedReq = requests.find(r => r.id === targetBed.requestId);
-      await updateRequest(targetBed.requestId, { status: REQ_STATUS.DONE });
-      if (linkedReq) {
-        notifyRequestEmail('status_updated', { ...linkedReq, status: REQ_STATUS.DONE });
-        recordVisitFromRequest(linkedReq, 'รักษาแล้ว (จำหน่ายจากเตียง)', bedId, updated);
-      }
-      refreshRequests();
+      try {
+        await updateRequest(targetBed.requestId, { status: REQ_STATUS.DONE });
+        if (linkedReq) {
+          notifyRequestEmail('status_updated', { ...linkedReq, status: REQ_STATUS.DONE });
+          recordVisitFromRequest(linkedReq, 'รักษาแล้ว (จำหน่ายจากเตียง)', bedId, updated);
+        }
+        refreshRequests();
+      } catch {}
     }
     addToast('จำหน่ายผู้ป่วยสำเร็จ', `${targetBed.name} ว่างพร้อมใช้งานแล้ว`);
   };

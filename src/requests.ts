@@ -100,10 +100,13 @@ export async function updateRequest(id: string, patch: Partial<Pick<Req, 'status
   if (patch.status !== undefined) row.status = patch.status;
   if (patch.adminNote !== undefined) row.admin_note = patch.adminNote;
   if (patch.payload !== undefined) row.payload = patch.payload;
-  const { error } = await sb.from('requests').update(row).eq('id', id);
+  const { data, error } = await sb.from('requests').update(row).eq('id', id).select('id');
   if (error) {
     console.error('Supabase request update error:', error);
     throw new Error(error.message || 'ไม่สามารถอัปเดตคำขอใน Supabase ได้');
+  }
+  if (!data || data.length === 0) {
+    throw new Error('ไม่มีสิทธิ์อัปเดตคำขอนี้ (กรุณาตรวจสอบอีเมลในตาราง staff_users บน Supabase)');
   }
 }
 

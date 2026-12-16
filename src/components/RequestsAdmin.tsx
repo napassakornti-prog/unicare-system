@@ -45,18 +45,29 @@ export default function RequestsAdmin({
   allAllergiesByEmail: (email: string) => string[];
   theme: any;
   isAdmin?: boolean;
-  onApproveBed: (r: Req, bedId: string) => void;
-  onFinishBed: (r: Req) => void;
-  onApproveMedicine: (r: Req) => void;
-  onApproveAllergy: (r: Req) => void;
-  onReject: (r: Req, note: string) => void;
-  onSetStatus: (r: Req, status: string) => void;
+  onApproveBed: (r: Req, bedId: string) => Promise<void> | void;
+  onFinishBed: (r: Req) => Promise<void> | void;
+  onApproveMedicine: (r: Req) => Promise<void> | void;
+  onApproveAllergy: (r: Req) => Promise<void> | void;
+  onReject: (r: Req, note: string) => Promise<void> | void;
+  onSetStatus: (r: Req, status: string) => Promise<void> | void;
 }) {
   const [filter, setFilter] = useState('all');
   const [bedChoice, setBedChoice] = useState<Record<string, string>>({});
   const [rejectTarget, setRejectTarget] = useState<Req | null>(null);
   const [rejectNote, setRejectNote] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
   const freeBeds = beds.filter(b => b.status === 'available');
+
+  const runAction = async (id: string, fn: () => Promise<void> | void) => {
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      await fn();
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   // จำกัดสิทธิ์การเข้าถึงข้อมูลคำขอสุขภาวะจิตเฉพาะ Admin/เจ้าหน้าที่ที่มีสิทธิ์เท่านั้น
   const visibleRequests = isAdmin ? requests : requests.filter(r => r.type !== 'mental');
@@ -298,41 +309,41 @@ export default function RequestsAdmin({
                           />
                         </div>
                         <button
-                          disabled={freeBeds.length === 0}
-                          onClick={() => onApproveBed(r, bedChoice[r.id] ?? (freeBeds.find(b => b.id === p.preferredBedId)?.id || freeBeds[0]?.id))}
+                          disabled={freeBeds.length === 0 || busyId === r.id}
+                          onClick={() => runAction(r.id, () => onApproveBed(r, bedChoice[r.id] ?? (freeBeds.find(b => b.id === p.preferredBedId)?.id || freeBeds[0]?.id)))}
                           className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50"
-                        >อนุมัติ & จัดเตียง</button>
+                        >{busyId === r.id ? 'กำลังบันทึก...' : 'อนุมัติ & จัดเตียง'}</button>
                       </>
                     )}
                     {r.type === 'bed' && r.status === REQ_STATUS.APPROVED && (
-                      <button onClick={() => onFinishBed(r)} className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-700 text-white text-xs font-bold hover:bg-slate-800">จำหน่าย / คืนเตียง</button>
+                      <button disabled={busyId === r.id} onClick={() => runAction(r.id, () => onFinishBed(r))} className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-700 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-50">จำหน่าย / คืนเตียง</button>
                     )}
                     {r.type === 'medicine' && pending && (
-                      <button onClick={() => onApproveMedicine(r)} className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700">อนุมัติ & ตัดสต็อก</button>
+                      <button disabled={busyId === r.id} onClick={() => runAction(r.id, () => onApproveMedicine(r))} className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50">อนุมัติ & ตัดสต็อก</button>
                     )}
                     {r.type === 'medicine' && r.status === REQ_STATUS.APPROVED && (
-                      <button onClick={() => onSetStatus(r, REQ_STATUS.DONE)} className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-700 text-white text-xs font-bold hover:bg-slate-800">ผู้ขอรับยาแล้ว</button>
+                      <button disabled={busyId === r.id} onClick={() => runAction(r.id, () => onSetStatus(r, REQ_STATUS.DONE))} className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-700 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-50">ผู้ขอรับยาแล้ว</button>
                     )}
                     {r.type === 'mental' && pending && (
-                      <button onClick={() => onSetStatus(r, REQ_STATUS.RECEIVED)} className="min-h-[42px] px-4 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold hover:bg-sky-700">รับเรื่องแล้ว</button>
+                      <button disabled={busyId === r.id} onClick={() => runAction(r.id, () => onSetStatus(r, REQ_STATUS.RECEIVED))} className="min-h-[42px] px-4 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold hover:bg-sky-700 disabled:opacity-50">รับเรื่องแล้ว</button>
                     )}
                     {r.type === 'mental' && (pending || r.status === REQ_STATUS.RECEIVED) && (
-                      <button onClick={() => onSetStatus(r, REQ_STATUS.SCHEDULED)} className="min-h-[42px] px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700">นัดหมายแล้ว</button>
+                      <button disabled={busyId === r.id} onClick={() => runAction(r.id, () => onSetStatus(r, REQ_STATUS.SCHEDULED))} className="min-h-[42px] px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 disabled:opacity-50">นัดหมายแล้ว</button>
                     )}
                     {r.type === 'mental' && (r.status === REQ_STATUS.RECEIVED || r.status === REQ_STATUS.SCHEDULED) && (
-                      <button onClick={() => onSetStatus(r, REQ_STATUS.DONE)} className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700">เสร็จสิ้น</button>
+                      <button disabled={busyId === r.id} onClick={() => runAction(r.id, () => onSetStatus(r, REQ_STATUS.DONE))} className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50">เสร็จสิ้น</button>
                     )}
                     {r.type === 'allergy' && pending && (
-                      <button onClick={() => onApproveAllergy(r)} className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700">ยืนยันข้อมูลแพ้ยา</button>
+                      <button disabled={busyId === r.id} onClick={() => runAction(r.id, () => onApproveAllergy(r))} className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50">ยืนยันข้อมูลแพ้ยา</button>
                     )}
                     {r.type === 'emergency' && pending && (
-                      <button onClick={() => onSetStatus(r, REQ_STATUS.ACK)} className="min-h-[42px] px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700">รับทราบ กำลังไปดูแล</button>
+                      <button disabled={busyId === r.id} onClick={() => runAction(r.id, () => onSetStatus(r, REQ_STATUS.ACK))} className="min-h-[42px] px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 disabled:opacity-50">รับทราบ กำลังไปดูแล</button>
                     )}
                     {r.type === 'emergency' && (pending || r.status === REQ_STATUS.ACK) && (
-                      <button onClick={() => onSetStatus(r, REQ_STATUS.DONE)} className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-700 text-white text-xs font-bold hover:bg-slate-800">ดูแลเสร็จสิ้น</button>
+                      <button disabled={busyId === r.id} onClick={() => runAction(r.id, () => onSetStatus(r, REQ_STATUS.DONE))} className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-700 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-50">ดูแลเสร็จสิ้น</button>
                     )}
                     {pending && r.type !== 'emergency' && (
-                      <button onClick={() => reject(r)} className="min-h-[42px] px-4 py-2 rounded-xl border border-rose-500/40 text-rose-600 text-xs font-bold hover:bg-rose-500/10">ปฏิเสธ</button>
+                      <button disabled={busyId === r.id} onClick={() => reject(r)} className="min-h-[42px] px-4 py-2 rounded-xl border border-rose-500/40 text-rose-600 text-xs font-bold hover:bg-rose-500/10 disabled:opacity-50">ปฏิเสธ</button>
                     )}
                   </div>
                 </div>
@@ -443,12 +454,15 @@ export default function RequestsAdmin({
               </button>
               <button
                 type="button"
+                disabled={!!busyId}
                 onClick={() => {
-                  onReject(rejectTarget, rejectNote.trim());
+                  const target = rejectTarget;
+                  const note = rejectNote.trim();
                   setRejectTarget(null);
                   setRejectNote('');
+                  void runAction(target.id, () => onReject(target, note));
                 }}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
               >
                 ยืนยันปฏิเสธคำขอ
               </button>
