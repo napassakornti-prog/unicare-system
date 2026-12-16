@@ -256,13 +256,13 @@ export default function LoginPage({
         .animate-sheet { animation: uc-sheet .22s ease-out; }
         .animate-fade-in { animation: uc-fade .25s ease-out; }
       `}</style>
-      {/* ภาพพื้นหลังมหาวิทยาลัยกาฬสินธุ์ + Overlay สีฟ้าคราม */}
+      {/* ภาพพื้นหลังมหาวิทยาลัยกาฬสินธุ์ + Overlay สีฟ้าครามบางๆ ให้เห็นตึกชัดเจน */}
       <img
         src="/images/ksu-campus.jpg"
         alt="มหาวิทยาลัยกาฬสินธุ์"
-        className="absolute inset-0 w-full h-full object-cover object-center scale-105"
+        className="absolute inset-0 w-full h-full object-cover object-[center_35%]"
       />
-      <div className="absolute inset-0 bg-gradient-to-br from-teal-950/80 via-teal-900/65 to-slate-950/75 backdrop-blur-[2px]" />
+      <div className="absolute inset-0 bg-gradient-to-br from-teal-950/45 via-teal-900/30 to-slate-950/40" />
       <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-sky-400/15 blur-3xl pointer-events-none"></div>
       <div className="absolute -bottom-40 -right-24 w-[28rem] h-[28rem] rounded-full bg-teal-300/15 blur-3xl pointer-events-none"></div>
 
