@@ -1051,14 +1051,19 @@ export default function App() {
     setVisits(prev => prev.map(v => (v.studentId === targetBed.studentId && v.status === 'นอนพักเตียง') ? {
       ...v, status: 'รักษาแล้ว (จำหน่ายจากเตียง)'
     } : v));
-    if (targetBed.requestId) {
-      const linkedReq = requests.find(r => r.id === targetBed.requestId);
+    const linkedReq =
+      (targetBed.requestId && requests.find(r => r.id === targetBed.requestId)) ||
+      requests.find(
+        r =>
+          r.type === 'bed' &&
+          r.status === REQ_STATUS.APPROVED &&
+          (r.payload?.bedId === bedId || (targetBed.studentId && emailToId(r.email) === targetBed.studentId))
+      );
+    if (linkedReq) {
       try {
-        await updateRequest(targetBed.requestId, { status: REQ_STATUS.DONE });
-        if (linkedReq) {
-          notifyRequestEmail('status_updated', { ...linkedReq, status: REQ_STATUS.DONE });
-          recordVisitFromRequest(linkedReq, 'รักษาแล้ว (จำหน่ายจากเตียง)', bedId, updated);
-        }
+        await updateRequest(linkedReq.id, { status: REQ_STATUS.DONE });
+        notifyRequestEmail('status_updated', { ...linkedReq, status: REQ_STATUS.DONE });
+        recordVisitFromRequest(linkedReq, 'รักษาแล้ว (จำหน่ายจากเตียง)', bedId, updated);
         refreshRequests();
       } catch {}
     }
