@@ -682,7 +682,6 @@ export default function App() {
   const [interviewStep, setInterviewStep] = useState(0);
   const [interviewAnswers, setInterviewAnswers] = useState<Record<string, string>>({});
   const [aiAnalyzing, setAiAnalyzing] = useState(false);
-  const [aiSuggestion, setAiSuggestion] = useState<any>(null);
 
   // Modals & UI States
   const [showPatientSearchModal, setShowPatientSearchModal] = useState(false);
@@ -700,13 +699,12 @@ export default function App() {
   const [globalSearch, setGlobalSearch] = useState('');
   const [studentFilterRole, setStudentFilterRole] = useState<string>('ทั้งหมด');
 
-  // Floating AI Assistant Popup (มุมขวาล่างสำหรับวินิจฉัยและถาม AI ขณะซักประวัติผู้ป่วย)
+  // Floating AI Assistant Popup (มุมขวาล่างสำหรับถาม AI ค้นหาข้อมูล และวิเคราะห์อาการ)
   const [showAiPopup, setShowAiPopup] = useState(false);
-  const [aiPopupTab, setAiPopupTab] = useState<'analyze' | 'chat'>('analyze');
   const [popupMessages, setPopupMessages] = useState<Array<{ role: 'ai' | 'user'; text: string }>>([
     {
       role: 'ai',
-      text: 'สวัสดีครับ ผมคือ KSUCare AI Assistant 🤖\nพร้อมช่วยแนะนำแนวทางซักถามอาการคนไข้, แนะนำคำถามเพิ่มเติม, และตรวจสอบความปลอดภัยด้านยาระหว่างซักถามคนไข้ครับ',
+      text: 'สวัสดีครับ ผมคือ KSUCare AI Assistant 🤖\nถามได้ทั้งข้อมูลในระบบและช่วยวิเคราะห์อาการ:\n• ยาเหลือเท่าไหร่ / ยาใกล้หมด\n• ใครนอนเตียงอยู่บ้าง / เตียงว่าง\n• รายชื่อคนแพ้ยา / ใครแพ้ยาอะไร\n• ค้นหารหัสหรือชื่อผู้ป่วย\n• วิเคราะห์อาการ & แนะนำยาจากฟอร์มบันทึกการรักษา',
     },
   ]);
   const [popupInput, setPopupInput] = useState('');
@@ -726,10 +724,10 @@ export default function App() {
     setPopupInput('');
     setPopupTyping(true);
     setTimeout(() => {
-      const reply = answerQuestion(q, { students, medicines, visits, beds });
+      const reply = answerQuestion(q, { students, medicines, visits, beds }, { staffMode: true });
       setPopupMessages(prev => [...prev, { role: 'ai', text: reply }]);
       setPopupTyping(false);
-    }, 350);
+    }, 300);
   };
 
   // ฟังก์ชันแจ้งเตือน (ส่งเข้าไอคอนกระดิ่ง Bell มุมขวาบนเท่านั้น ไม่แสดง Pop-up ลอยให้รกหน้าจอ)
@@ -770,7 +768,6 @@ export default function App() {
     setAssignedBedId('');
     setSelectedStandardSymptoms([]);
     setCustomSymptomNote('');
-    setAiSuggestion(null);
     setDispenseList([]);
     setDispenseMedId('');
     setDispenseQty(1);
@@ -1054,13 +1051,14 @@ export default function App() {
     addToast('โหลดข้อมูลตัวอย่างสำเร็จ', 'นำเข้าชุดข้อมูลสาธิตขึ้น Supabase เรียบร้อยแล้ว');
   };
 
-  // AI Symptom Checker Execution
+  // AI Symptom Checker Execution (ส่งผลวิเคราะห์เข้าหน้าแชทถาม AI โดยตรง)
   const handleRunAiSymptomChecker = (answers = interviewAnswers) => {
     if (selectedStandardSymptoms.length === 0 && !customSymptomNote) {
-      addToast('กรุณาระบุอาการ', 'เลือกอาการมาตรฐานอย่างน้อย 1 รายการเพื่อวิเคราะห์', 'warning');
+      addToast('กรุณาระบุอาการ', 'เลือกอาการมาตรฐานอย่างน้อย 1 รายการในหน้าบันทึกการรักษาเพื่อวิเคราะห์', 'warning');
       return;
     }
     setAiAnalyzing(true);
+    setShowAiPopup(true);
     setTimeout(() => {
       const result = analyzeSymptoms({
         symptoms: selectedStandardSymptoms,
@@ -1070,14 +1068,32 @@ export default function App() {
         answers,
       });
       setAiAnalyzing(false);
-      setAiSuggestion(result);
-      setAiPopupTab('analyze');
-      setShowAiPopup(true);
       if (result.triage) setTriageLevel(result.triage.level);
       else if (result.redFlag) setTriageLevel('ฉุกเฉิน');
       if (!diagnosisInput && result.diagnoses.length > 0) setDiagnosisInput(result.diagnoses[0]);
-      addToast('AI วิเคราะห์อาการสำเร็จ', 'แสดงข้อเสนอแนะการวินิจฉัยและยาที่ปลอดภัย');
-    }, 800);
+
+      const medLines = result.suggestedMeds.length
+        ? result.suggestedMeds.map((m: any) =>
+            `• ${m.name}: ${m.allergy ? `⛔ ห้ามจ่าย (${m.allergy.message})` : m.outOfStock ? '⚠️ หมดสต็อก' : `✅ ปลอดภัย (คงเหลือ ${m.stock} ${m.unit})`}`
+          ).join('\n')
+        : '• ไม่มีรายการยาที่แนะนำเฉพาะ';
+
+      const summary = [
+        `✨ ผลวิเคราะห์อาการจากฟอร์มบันทึกการรักษา`,
+        result.redFlag ? '🚨 พบอาการเสี่ยงสูง (Red Flag) ควรประเมินสัญญาณชีพทันที!' : '',
+        result.triage ? `• ระดับความเร่งด่วน (Triage): ${result.triage.level}` : '',
+        `• วินิจฉัยที่สงสัย: ${result.diagnoses.join(', ')}`,
+        `• ยาที่แนะนำ:\n${medLines}`,
+        result.advice?.length ? `• คำแนะนำ: ${result.advice.join(' / ')}` : '',
+      ].filter(Boolean).join('\n\n');
+
+      setPopupMessages(prev => [
+        ...prev,
+        { role: 'user', text: `วิเคราะห์อาการที่เลือกในฟอร์ม: ${[...selectedStandardSymptoms.map(s => s.split(' (')[0]), customSymptomNote].filter(Boolean).join(', ')}` },
+        { role: 'ai', text: summary },
+      ]);
+      addToast('AI วิเคราะห์อาการสำเร็จ', 'แสดงผลวิเคราะห์และข้อเสนอแนะในแชท AI แล้ว');
+    }, 450);
   };
 
   const startInterview = () => {
@@ -4366,7 +4382,7 @@ export default function App() {
                     KSUCare AI Assistant
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                   </h4>
-                  <p className={`text-[10px] ${theme.subText}`}>ผู้ช่วยวินิจฉัย ซักประวัติ &amp; ตรวจความปลอดภัยยา</p>
+                  <p className={`text-[10px] ${theme.subText}`}>ถามสต็อกยา • ค้นหาคนในเตียง/แพ้ยา • วิเคราะห์อาการ</p>
                 </div>
               </div>
               <button
@@ -4379,162 +4395,6 @@ export default function App() {
               </button>
             </div>
 
-            {/* 2-Tab Switcher: วิเคราะห์ & วินิจฉัย | แชทถาม AI */}
-            <div className={`p-1.5 border-b grid grid-cols-2 gap-1.5 ${darkMode ? 'border-slate-800 bg-slate-900/50' : 'border-slate-100 bg-slate-50'}`}>
-              <button
-                type="button"
-                onClick={() => setAiPopupTab('analyze')}
-                className={`py-2 px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all ${
-                  aiPopupTab === 'analyze'
-                    ? 'bg-teal-600 text-white shadow-sm'
-                    : `${theme.subText} hover:bg-slate-200/50 dark:hover:bg-slate-800`
-                }`}
-              >
-                <Sparkles size={13} /> วิเคราะห์ &amp; วินิจฉัย
-              </button>
-              <button
-                type="button"
-                onClick={() => setAiPopupTab('chat')}
-                className={`py-2 px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all ${
-                  aiPopupTab === 'chat'
-                    ? 'bg-teal-600 text-white shadow-sm'
-                    : `${theme.subText} hover:bg-slate-200/50 dark:hover:bg-slate-800`
-                }`}
-              >
-                <MessageCircleQuestion size={13} /> แชทถาม AI
-              </button>
-            </div>
-
-            {aiPopupTab === 'analyze' ? (
-              <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 custom-scrollbar text-xs">
-                <div className={`p-3 rounded-2xl border space-y-1.5 ${theme.cardInner}`}>
-                  <p className={`text-[11px] font-bold ${theme.heading}`}>อาการจากฟอร์มบันทึกการรักษา</p>
-                  {selectedStandardSymptoms.length === 0 && !customSymptomNote.trim() ? (
-                    <p className={`text-[11px] ${theme.subText}`}>
-                      ยังไม่ได้เลือกอาการ — ไปที่หน้า &quot;บันทึกการรักษา&quot; แล้วติ๊กอาการที่พบ จากนั้นกดวิเคราะห์ที่นี่ได้เลย
-                    </p>
-                  ) : (
-                    <div className="space-y-1">
-                      {selectedStandardSymptoms.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {selectedStandardSymptoms.map(s => (
-                            <span key={s} className="px-2 py-0.5 rounded-md bg-teal-500/15 text-teal-700 dark:text-teal-300 text-[10px] font-semibold">
-                              {s.split(' (')[0]}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      {customSymptomNote.trim() && (
-                        <p className={`text-[11px] ${theme.subText}`}>หมายเหตุ: {customSymptomNote}</p>
-                      )}
-                    </div>
-                  )}
-                  {activeTab !== 'visit-record' && (
-                    <button
-                      type="button"
-                      onClick={() => { setActiveTab('visit-record'); setShowAiPopup(false); }}
-                      className="text-[11px] font-bold text-teal-600 dark:text-teal-400 hover:underline pt-1"
-                    >
-                      ไปหน้าบันทึกการรักษา →
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={startInterview}
-                    className="min-h-[42px] py-2 px-2.5 rounded-xl border border-teal-500/50 text-teal-700 dark:text-teal-300 font-bold text-[11px] hover:bg-teal-500/10 flex items-center justify-center gap-1"
-                  >
-                    <MessageCircleQuestion size={14} /> ซักประวัติ (5 ข้อ)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRunAiSymptomChecker()}
-                    disabled={aiAnalyzing}
-                    className="min-h-[42px] py-2 px-2.5 rounded-xl bg-gradient-to-r from-teal-600 to-sky-500 text-white font-bold text-[11px] shadow-md hover:brightness-110 flex items-center justify-center gap-1"
-                  >
-                    {aiAnalyzing ? <RefreshCw className="animate-spin" size={14} /> : <Sparkles size={14} />}
-                    <span>วิเคราะห์ &amp; แนะนำ</span>
-                  </button>
-                </div>
-
-                {aiSuggestion ? (
-                  <div className="p-3.5 rounded-2xl bg-teal-500/10 border border-teal-500/30 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 text-xs font-bold text-teal-700 dark:text-teal-300">
-                        <Sparkles size={14} /> ผลวิเคราะห์เบื้องต้น
-                      </span>
-                      {aiSuggestion.triage && (
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          aiSuggestion.triage.level === 'ฉุกเฉิน' ? 'bg-rose-600 text-white' :
-                          aiSuggestion.triage.level === 'ด่วน' ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white'
-                        }`}>
-                          Triage: {aiSuggestion.triage.level}
-                        </span>
-                      )}
-                    </div>
-                    {aiSuggestion.redFlag && (
-                      <div className="p-2.5 rounded-xl bg-rose-600 text-white text-[11px] font-bold flex items-center gap-1.5">
-                        <AlertTriangle size={15} className="shrink-0" /> พบอาการเสี่ยงสูง (Red flag) ควรประเมินสัญญาณชีพทันที
-                      </div>
-                    )}
-                    <div className="space-y-1">
-                      <p className={`text-[11px] font-bold ${theme.heading}`}>วินิจฉัยที่สงสัย:</p>
-                      <p className={`text-xs font-semibold ${theme.subText}`}>{aiSuggestion.diagnoses.join(', ')}</p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDiagnosisInput(aiSuggestion.diagnoses.join(', '));
-                          addToast('คัดลอกผลวินิจฉัยแล้ว', 'นำไปใส่ช่องการวินิจฉัยเบื้องต้นเรียบร้อย');
-                        }}
-                        className="text-[11px] font-bold text-teal-600 dark:text-teal-400 hover:underline"
-                      >
-                        นำไปใส่ช่องวินิจฉัยเบื้องต้น
-                      </button>
-                    </div>
-                    {aiSuggestion.suggestedMeds.length > 0 && (
-                      <div className="space-y-1.5 pt-1 border-t border-teal-500/20">
-                        <p className="text-[11px] font-bold text-teal-800 dark:text-teal-300">ยาที่แนะนำ (กด +จ่าย เพื่อลงรายการ):</p>
-                        <div className="space-y-1">
-                          {aiSuggestion.suggestedMeds.map((m: any, i: number) => (
-                            <div key={i} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-teal-500/20 text-[11px]">
-                              <span className="truncate">{m.name}</span>
-                              {m.allergy ? (
-                                <span className="text-rose-600 font-bold shrink-0">แพ้ยา</span>
-                              ) : m.outOfStock ? (
-                                <span className="text-slate-400 font-semibold shrink-0">หมด</span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => addMedToDispense(m.name, 1)}
-                                  className="px-2 py-0.5 rounded-lg bg-teal-600 text-white font-bold shrink-0 hover:bg-teal-700"
-                                >
-                                  + จ่าย
-                                </button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {aiSuggestion.advice?.length > 0 && (
-                      <div className="pt-1 border-t border-teal-500/20 text-[11px] space-y-0.5">
-                        <p className={`font-bold ${theme.heading}`}>คำแนะนำการดูแล:</p>
-                        {aiSuggestion.advice.map((a: string, i: number) => (
-                          <p key={i} className={theme.subText}>• {a}</p>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className={`text-[11px] text-center py-4 ${theme.subText}`}>
-                    กดปุ่มด้านบนเพื่อให้ AI ช่วยประเมินระดับความเร่งด่วน วินิจฉัยเบื้องต้น และแนะนำยาที่ปลอดภัยจากประวัติแพ้ยา
-                  </p>
-                )}
-              </div>
-            ) : (
-              <>
             {/* Chat Messages */}
             <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 custom-scrollbar text-xs">
               {popupMessages.map((m, idx) => (
@@ -4560,25 +4420,40 @@ export default function App() {
               {popupTyping && (
                 <div className="flex gap-2 items-center text-xs text-teal-600 dark:text-teal-400 animate-pulse">
                   <Sparkles size={14} />
-                  <span>AI กำลังวิเคราะห์ข้อมูลการซักประวัติ...</span>
+                  <span>AI กำลังค้นหาและวิเคราะห์ข้อมูล...</span>
                 </div>
               )}
               <div ref={popupBottomRef} />
             </div>
 
-            {/* Quick Consultation Chips */}
+            {/* Quick Consultation & Lookup Chips */}
             <div className={`p-2 border-t overflow-x-auto flex gap-1.5 custom-scrollbar ${darkMode ? 'border-slate-800 bg-slate-900/60' : 'border-slate-100 bg-slate-50/60'}`}>
+              <button
+                type="button"
+                onClick={() => handleRunAiSymptomChecker()}
+                disabled={aiAnalyzing}
+                className="whitespace-nowrap text-[10px] font-bold px-2.5 py-1.5 rounded-full bg-teal-600 text-white hover:bg-teal-700 transition-all shrink-0"
+              >
+                {aiAnalyzing ? 'กำลังวิเคราะห์...' : '✨ วิเคราะห์อาการในฟอร์ม'}
+              </button>
+              <button
+                type="button"
+                onClick={startInterview}
+                className="whitespace-nowrap text-[10px] font-bold px-2.5 py-1.5 rounded-full border border-teal-500/40 text-teal-700 dark:text-teal-300 hover:bg-teal-500/15 transition-all shrink-0"
+              >
+                💬 ซักประวัติ (5 ข้อ)
+              </button>
               {[
-                'แนวทางซักประวัติไข้หวัด',
-                'ปวดท้องเกร็ง ควรถามอะไรต่อ',
-                'แพ้ Penicillin จ่ายยาอะไรแทนได้',
-                'สัญญาณอันตราย Red Flags'
+                'ใครนอนเตียงอยู่บ้าง',
+                'รายชื่อคนแพ้ยา',
+                'ยาอะไรใกล้หมดบ้าง',
+                'สรุปสต็อกยาทั้งหมด',
               ].map(q => (
                 <button
                   key={q}
                   type="button"
                   onClick={() => sendPopupMessage(q)}
-                  className="whitespace-nowrap text-[10px] px-2.5 py-1.5 rounded-full border border-teal-500/30 bg-teal-500/5 text-teal-700 dark:text-teal-300 hover:bg-teal-500/15 transition-all"
+                  className="whitespace-nowrap text-[10px] px-2.5 py-1.5 rounded-full border border-teal-500/30 bg-teal-500/5 text-teal-700 dark:text-teal-300 hover:bg-teal-500/15 transition-all shrink-0"
                 >
                   + {q}
                 </button>
@@ -4589,7 +4464,7 @@ export default function App() {
             <div className={`p-3 border-t flex gap-2 ${darkMode ? 'border-slate-800 bg-slate-900' : 'border-slate-100 bg-white'}`}>
               <input
                 type="text"
-                placeholder="ถาม AI เช่น คนไข้ปวดหัว ควรถามอะไรต่อ..."
+                placeholder="ถามเช่น เหลือยาพาราเท่าไหร่, ใครนอนเตียง..."
                 value={popupInput}
                 onChange={e => setPopupInput(e.target.value)}
                 onKeyDown={e => {
@@ -4609,8 +4484,6 @@ export default function App() {
                 <Send size={15} />
               </button>
             </div>
-              </>
-            )}
           </div>
         )}
 

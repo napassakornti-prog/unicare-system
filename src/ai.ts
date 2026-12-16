@@ -190,15 +190,40 @@ export const SUGGESTED_QUESTIONS = [
   'สถิติการแพ้ยา',
 ];
 
-export function answerQuestion(question: string, ctx: { students: any[]; medicines: any[]; visits: any[]; beds: any[] }) {
+export function answerQuestion(
+  question: string,
+  ctx: { students: any[]; medicines: any[]; visits: any[]; beds: any[] },
+  options: { staffMode?: boolean } = {}
+) {
   const q = question.toLowerCase().trim();
   const { students, medicines, visits, beds } = ctx;
+  const { staffMode = false } = options;
   const stats = computeStats(visits, students);
   const has = (...words: string[]) => words.some(w => q.includes(w));
 
-  // --- ป้องกันการขอข้อมูลระบุตัวตน (PDPA) ---
-  if (/\d{8}/.test(q) || has('เบอร์', 'โทร', 'ที่อยู่', 'ชื่ออะไร', 'ใครบ้าง', 'ชื่อใคร', 'ผู้ป่วยคนไหน')) {
+  // --- ป้องกันการขอข้อมูลระบุตัวตน (PDPA) เมื่อไม่ได้อยู่ในโหมดเจ้าหน้าที่ ---
+  if (!staffMode && (/\d{8}/.test(q) || has('เบอร์', 'โทร', 'ที่อยู่', 'ชื่ออะไร', 'ใครบ้าง', 'ชื่อใคร', 'ผู้ป่วยคนไหน'))) {
     return '🔒 ขออภัย AI Assistant ไม่สามารถเปิดเผยข้อมูลระบุตัวตนรายบุคคล (ชื่อ รหัส เบอร์โทร) ได้ตามนโยบาย PDPA\n\nหากต้องการดูประวัติรายบุคคล กรุณาใช้เมนู "ทะเบียนผู้ป่วย & แพ้ยา" ซึ่งต้องใช้สิทธิ์เจ้าหน้าที่';
+  }
+
+  // --- โหมดเจ้าหน้าที่: ค้นหาผู้ป่วยตามรหัส หรือ ชื่อ ---
+  if (staffMode) {
+    const idMatch = q.match(/\b([a-z]{1,4}-?\d{2,6}|\d{6,10})\b/i);
+    if (idMatch || has('ค้นหา', 'ประวัติของ', 'ข้อมูลของ')) {
+      const keyword = idMatch ? idMatch[1].toLowerCase() : q.replace(/(ค้นหา|ประวัติของ|ข้อมูลของ|ผู้ป่วย|นักศึกษา|คนไข้)/g, '').trim();
+      if (keyword.length >= 2) {
+        const matched = students.filter(s =>
+          String(s.id || '').toLowerCase().includes(keyword) ||
+          String(s.name || '').toLowerCase().includes(keyword)
+        );
+        if (matched.length > 0) {
+          return `🔎 พบข้อมูลผู้รับบริการ (${matched.length} รายการ):\n` +
+            matched.slice(0, 6).map(s =>
+              `• ${s.name} (${s.id}) [${s.role || 'นักศึกษา'}]\n  คณะ: ${s.faculty || '-'} • กรุ๊ปเลือด: ${s.blood || '-'} • เข้ารับบริการ: ${s.visitsCount || 0} ครั้ง\n  แพ้ยา: ${(s.allergies || []).length ? s.allergies.join(', ') : 'ไม่มีประวัติแพ้ยา'}`
+            ).join('\n\n');
+        }
+      }
+    }
   }
 
   // --- แนวทางการซักประวัติอาการ (Triage Interview Coaching) ---
@@ -254,20 +279,53 @@ export function answerQuestion(question: string, ctx: { students: any[]; medicin
       low.map(m => `• ${m.name}: เหลือ ${m.stock}/${m.min} ${m.unit} [${getStockStatus(m)}] → แนะนำสั่งเพิ่ม ${m.min * 2 - m.stock} ${m.unit}`).join('\n');
   }
 
-  // --- เตียง ---
-  if (has('เตียง', 'bed', 'นอนพัก')) {
+  // --- เตียง (แสดงรายชื่อผู้ป่วยในเตียงเมื่ออยู่ในโหมดเจ้าหน้าที่) ---
+  if (has('เตียง', 'bed', 'นอนพัก', 'คนในเตียง', 'อยู่ในเตียง')) {
     const free = beds.filter(b => b.status === 'available');
     const used = beds.filter(b => b.status === 'occupied');
+    if (staffMode) {
+      return `🛏️ สถานะเตียงพักฟื้น (ว่าง ${free.length}/${beds.length} เตียง)\n` +
+        (used.length
+          ? `\n🔴 กำลังใช้งาน (${used.length} เตียง):\n` +
+            used.map(b => `• ${b.name}: ${b.studentName || 'ไม่ระบุชื่อ'} (${b.studentId || '-'})\n  อาการ: ${b.symptom || '-'} • เข้าพัก: ${b.timeIn || '-'}`).join('\n')
+          : '\n• ไม่มีผู้ป่วยนอนพักในเตียงตอนนี้') +
+        (free.length ? `\n\n🟢 เตียงว่าง: ${free.map(b => b.name).join(', ')}` : '\n\n⚠️ ไม่มีเตียงว่าง');
+    }
     return `🛏️ เตียงว่าง ${free.length}/${beds.length} เตียง\n` +
       (free.length ? `ว่าง: ${free.map(b => b.name).join(', ')}\n` : 'ไม่มีเตียงว่าง — พิจารณาจำหน่ายผู้ป่วยที่อาการดีขึ้น\n') +
       (used.length ? `ใช้งานอยู่: ${used.map(b => `${b.name} (${b.symptom}, เข้า ${b.timeIn})`).join(', ')}` : '');
   }
 
-  // --- แพ้ยา ---
+  // --- แพ้ยา (แสดงรายชื่อคนแพ้ยา หรือค้นหาคนแพ้ยาตัวที่ระบุในโหมดเจ้าหน้าที่) ---
   if (has('แพ้ยา', 'แพ้', 'allergy')) {
-    const withAllergy = students.filter(s => s.allergies.length > 0).length;
+    const withAllergy = students.filter(s => (s.allergies || []).length > 0);
+    if (staffMode && !has('สถิติ')) {
+      // ตรวจว่าถามหาคนแพ้ยาตัวเฉพาะหรือไม่
+      const cleanWord = q
+        .replace(/(ใคร|คนที่|รายชื่อ|ผู้ป่วย|นักศึกษา|มี|บ้าง|แพ้ยา|แพ้|allergy|ทั้งหมด|ขอ|ดู|\?)/g, ' ')
+        .trim();
+      if (cleanWord.length >= 2) {
+        const matched = withAllergy.filter(s =>
+          (s.allergies || []).some((a: string) => a.toLowerCase().includes(cleanWord)) ||
+          !!checkDrugAllergy(cleanWord, s.allergies || [])
+        );
+        if (matched.length === 0) {
+          return `✅ ไม่พบรายชื่อผู้รับบริการที่มีประวัติแพ้ "${cleanWord}" ในระบบ`;
+        }
+        return `🚨 พบผู้มีประวัติแพ้ "${cleanWord}" (${matched.length} คน):\n` +
+          matched.map(s => `• ${s.name} (${s.id}) — แพ้: ${(s.allergies || []).join(', ')}${s.allergyReaction ? ` (อาการ: ${s.allergyReaction})` : ''}`).join('\n');
+      }
+      if (withAllergy.length === 0) {
+        return '✅ ยังไม่มีผู้รับบริการที่มีประวัติแพ้ยาในระบบ';
+      }
+      return `🛡️ รายชื่อผู้ที่มีประวัติแพ้ยา (${withAllergy.length} คน):\n` +
+        withAllergy.slice(0, 15).map(s =>
+          `• ${s.name} (${s.id})${s.severeAllergies ? ' [แพ้รุนแรง]' : ''}: ${(s.allergies || []).join(', ')}${s.allergyReaction ? ` — ${s.allergyReaction}` : ''}`
+        ).join('\n') +
+        (withAllergy.length > 15 ? `\n...และอีก ${withAllergy.length - 15} คน (ดูทั้งหมดได้ที่เมนู "ทะเบียนผู้ป่วย & แพ้ยา")` : '');
+    }
     const severe = students.filter(s => s.severeAllergies).length;
-    return `🛡️ สถิติการแพ้ยา (ข้อมูลรวม ไม่ระบุตัวตน):\n• นักศึกษาที่มีประวัติแพ้ยา ${withAllergy}/${students.length} คน\n• แพ้รุนแรง (Anaphylaxis risk) ${severe} คน\n• สารที่แพ้บ่อย: ${stats.allergenCounts.slice(0, 5).map(([k, v]) => `${k} (${v})`).join(', ') || '-'}`;
+    return `🛡️ สถิติการแพ้ยา (ข้อมูลรวม ไม่ระบุตัวตน):\n• นักศึกษาที่มีประวัติแพ้ยา ${withAllergy.length}/${students.length} คน\n• แพ้รุนแรง (Anaphylaxis risk) ${severe} คน\n• สารที่แพ้บ่อย: ${stats.allergenCounts.slice(0, 5).map(([k, v]) => `${k} (${v})`).join(', ') || '-'}`;
   }
 
   // --- อาการ ---
@@ -286,10 +344,29 @@ export function answerQuestion(question: string, ctx: { students: any[]; medicin
       `\n• ส่งต่อโรงพยาบาล: ${visits.filter(v => v.status.includes('ส่งตัว')).length} ราย`;
   }
 
-  // --- ชื่อยาเฉพาะ ---
-  const med = medicines.find(m => q.includes(m.name.toLowerCase().split(' ')[0]));
-  if (med) {
-    return `💊 ${med.name}\n• คงเหลือ ${med.stock} ${med.unit} (จุดสั่งซื้อ ${med.min})\n• สถานะ: ${getStockStatus(med)}\n• Lot ${med.lot} หมดอายุ ${med.expiry} (อีก ${daysUntil(med.expiry)} วัน)`;
+  // --- สรุปสต็อกยาทั้งหมด หรือค้นหายาเฉพาะ ("เหลือยา...", "เช็กยา...") ---
+  if (has('สต็อกยาทั้งหมด', 'เหลือยาอะไรบ้าง', 'ยาทั้งหมด', 'รายการยาทั้งหมด', 'เช็กสต็อกทั้งหมด')) {
+    return `💊 รายการยาและเวชภัณฑ์ทั้งหมด (${medicines.length} รายการ):\n` +
+      medicines.map(m => `• ${m.name}: คงเหลือ ${m.stock} ${m.unit} [${getStockStatus(m)}]`).join('\n');
+  }
+
+  const medKeyword = q
+    .replace(/(เหลือยา|ยา|คงเหลือ|เหลือ|เท่าไหร่|เท่าไร|กี่เม็ด|กี่แผง|กี่ขวด|กี่ซอง|มี|ไหม|มั้ย|บ้าง|เช็ก|ตรวจสอบ|\?)/g, ' ')
+    .trim();
+  const matchedMeds = medicines.filter(m => {
+    const nameL = String(m.name || '').toLowerCase();
+    const enL = String(m.en || '').toLowerCase();
+    const idL = String(m.id || '').toLowerCase();
+    if (q.includes(nameL.split(' ')[0]) || q.includes(idL)) return true;
+    if (medKeyword.length >= 2 && (nameL.includes(medKeyword) || enL.includes(medKeyword))) return true;
+    if (medKeyword.includes('พารา') && (enL.includes('paracetamol') || nameL.includes('แก้ปวด ชนิดเม็ด'))) return true;
+    return false;
+  });
+  if (matchedMeds.length > 0) {
+    return `💊 ข้อมูลสต็อกยาที่พบ (${matchedMeds.length} รายการ):\n` +
+      matchedMeds.slice(0, 8).map(med =>
+        `• ${med.name} (${med.id})\n  คงเหลือ ${med.stock} ${med.unit} (จุดสั่งซื้อ ${med.min}) [${getStockStatus(med)}] • Lot ${med.lot} • หมดอายุ ${med.expiry}`
+      ).join('\n');
   }
 
   // --- สรุปภาพรวม ---
@@ -298,5 +375,7 @@ export function answerQuestion(question: string, ctx: { students: any[]; medicin
     return `📊 สรุปภาพรวมวันนี้:\n• ผู้รับบริการ ${stats.total} ครั้ง\n• ความเร่งด่วน: ${stats.triageCounts.map(([k, v]) => `${k} ${v}`).join(' / ')}\n• อาการพบบ่อย: ${stats.symptomCounts.slice(0, 3).map(([k]) => k).join(', ')}\n• ช่วงเวลาคนเยอะสุด: ${[...stats.hourCounts].sort((a, b) => b[1] - a[1])[0]?.[0] || '-'}\n• เตียงว่าง ${beds.filter(b => b.status === 'available').length}/${beds.length}\n• ยาต่ำกว่าจุดสั่งซื้อ ${low} รายการ`;
   }
 
-  return 'ขออภัย ยังไม่เข้าใจคำถาม 🙏 ลองถามเกี่ยวกับ:\n• สรุปสถิติวันนี้\n• ยาอะไรใกล้หมด / ยาใกล้หมดอายุ\n• เตียงว่างกี่เตียง\n• อาการที่พบบ่อย / คณะที่มาใช้บริการ\n• สถิติการแพ้ยา\n• "มีไข้ ควรจ่ายยาอะไร" (ข้อเสนอแนะ)';
+  return staffMode
+    ? 'ขออภัย ยังไม่เข้าใจคำถาม 🙏 ลองถามได้เช่น:\n• ใครนอนเตียงอยู่บ้าง / เตียงว่างกี่เตียง\n• รายชื่อคนแพ้ยา / ใครแพ้ Penicillin\n• เหลือยาพาราเท่าไหร่ / ยาอะไรใกล้หมด / สรุปสต็อกยาทั้งหมด\n• ค้นหารหัส หรือชื่อผู้ป่วย (เช่น "ค้นหา 66010012")\n• "มีไข้ ควรจ่ายยาอะไร" / สรุปสถิติวันนี้'
+    : 'ขออภัย ยังไม่เข้าใจคำถาม 🙏 ลองถามเกี่ยวกับ:\n• สรุปสถิติวันนี้\n• ยาอะไรใกล้หมด / ยาใกล้หมดอายุ\n• เตียงว่างกี่เตียง\n• อาการที่พบบ่อย / คณะที่มาใช้บริการ\n• สถิติการแพ้ยา\n• "มีไข้ ควรจ่ายยาอะไร" (ข้อเสนอแนะ)';
 }
