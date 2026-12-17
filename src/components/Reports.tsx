@@ -110,10 +110,11 @@ function HourChart({ rows, theme }: { rows: [string, number][]; theme: any }) {
 }
 
 export default function Reports({ data, theme, addToast }: { data: any; theme: any; addToast: Function }) {
-  const { visits = [], students = [] } = data;
+  const { visits = [], students = [], requests = [] } = data;
   const [period, setPeriod] = useState<ReportPeriod>('month');
 
   const range = useMemo(() => getPeriodRange(period), [period]);
+  const periodLabel = PERIOD_OPTIONS.find(p => p.id === period)?.label || 'ทั้งหมด';
   const legacyCount = useMemo(() => visits.filter((v: any) => !getVisitDate(v)).length, [visits]);
 
   const filteredVisits = useMemo(() => {
@@ -124,6 +125,23 @@ export default function Reports({ data, theme, addToast }: { data: any; theme: a
       return dt >= range.start && dt <= range.end;
     });
   }, [visits, range]);
+
+  const filteredRequests = useMemo(() => {
+    if (!range) return requests;
+    return requests.filter((r: any) => {
+      const dt = r?.createdAt ? new Date(r.createdAt) : null;
+      if (!dt || Number.isNaN(dt.getTime())) return false;
+      return dt >= range.start && dt <= range.end;
+    });
+  }, [requests, range]);
+
+  const requestSummary = useMemo(() => [
+    { label: 'จองเตียงพักฟื้น', count: filteredRequests.filter((r: any) => r.type === 'bed').length, cls: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
+    { label: 'ขอยา / เบิกยา', count: filteredRequests.filter((r: any) => r.type === 'medicine').length, cls: 'bg-sky-500/10 text-sky-600 dark:text-sky-400' },
+    { label: 'สุขภาวะจิต (ยอดรวม)', count: filteredRequests.filter((r: any) => r.type === 'mental').length, cls: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400' },
+    { label: 'แจ้งประวัติแพ้ยา', count: filteredRequests.filter((r: any) => r.type === 'allergy').length, cls: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' },
+    { label: 'เรียกฉุกเฉิน (SOS)', count: filteredRequests.filter((r: any) => r.type === 'emergency').length, cls: 'bg-rose-500/10 text-rose-600 dark:text-rose-400' },
+  ], [filteredRequests]);
 
   const stats = useMemo(() => computeStats(filteredVisits, students), [filteredVisits, students]);
   const triageColor: Record<string, string> = { 'ฉุกเฉิน': 'bg-rose-500', 'ด่วน': 'bg-amber-500', 'ปกติ': 'bg-emerald-500' };
@@ -158,7 +176,15 @@ export default function Reports({ data, theme, addToast }: { data: any; theme: a
 
   return (
     <div className="max-w-[1440px] mx-auto space-y-5">
-      <div className={`p-4 sm:p-6 rounded-2xl border ${theme.card} space-y-4`}>
+      {/* หัวรายงานสำหรับหน้าพิมพ์ / PDF */}
+      <div className="hidden print:block pb-3 border-b-2 border-slate-300">
+        <h2 className="text-lg font-black text-slate-900">รายงานสถิติการให้บริการห้องพยาบาล มหาวิทยาลัยกาฬสินธุ์ (KSUCare)</h2>
+        <p className="text-xs text-slate-600 mt-0.5">
+          ช่วงเวลา: {periodLabel}{range ? ` (${range.description})` : ''} • พิมพ์เมื่อ {new Date().toLocaleString('th-TH')}
+        </p>
+      </div>
+
+      <div className={`p-4 sm:p-6 rounded-2xl border ${theme.card} space-y-4 no-print`}>
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="p-2.5 sm:p-3 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 shrink-0"><BarChart3 size={22} /></div>
@@ -235,13 +261,39 @@ export default function Reports({ data, theme, addToast }: { data: any; theme: a
 
       {/* AI Summary */}
       <div className="p-5 rounded-2xl bg-teal-500/10 border border-teal-500/30">
-        <p className="text-xs font-bold text-teal-700 dark:text-teal-300 flex items-center gap-2 mb-2"><Sparkles size={14} /> AI สรุปภาพรวมอัตโนมัติ</p>
-        <p className="text-xs whitespace-pre-line leading-relaxed">{answerQuestion('สรุปสถิติวันนี้', { ...data, visits: filteredVisits })}</p>
+        <p className="text-xs font-bold text-teal-700 dark:text-teal-300 flex items-center gap-2 mb-2">
+          <Sparkles size={14} /> AI สรุปภาพรวมอัตโนมัติ ({periodLabel}{range ? `: ${range.description}` : ''})
+        </p>
+        <p className="text-xs whitespace-pre-line leading-relaxed">
+          {answerQuestion('สรุปสถิติวันนี้', { ...data, visits: filteredVisits }).replace(
+            '📊 สรุปภาพรวมวันนี้:',
+            `📊 สรุปภาพรวมช่วง${periodLabel}${range ? ` (${range.description})` : ''}:`
+          )}
+        </p>
+      </div>
+
+      {/* สรุปยอดคำขอออนไลน์แยกตามประเภท */}
+      <div className={`p-5 rounded-2xl border ${theme.card} space-y-3`}>
+        <div className="flex items-center justify-between gap-2">
+          <h4 className={`font-bold text-sm ${theme.heading}`}>สรุปคำขอออนไลน์แยกตามบริการ</h4>
+          <span className={`text-xs font-mono font-bold ${theme.subText}`}>รวม {filteredRequests.length} คำขอ</span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+          {requestSummary.map(item => (
+            <div key={item.label} className={`p-3 rounded-xl border ${theme.cardInner}`}>
+              <p className={`text-[11px] font-semibold truncate ${theme.subText}`}>{item.label}</p>
+              <p className={`text-xl font-black mt-1 inline-block px-2 py-0.5 rounded-lg ${item.cls}`}>
+                {item.count} <span className="text-[11px] font-semibold">ครั้ง</span>
+              </p>
+            </div>
+          ))}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <BarList title="กลุ่มอาการที่พบบ่อย (จากรายการอาการมาตรฐาน)" rows={stats.symptomCounts.slice(0, 8) as any} color="bg-teal-500" theme={theme} />
         <BarList title="ผู้ใช้บริการแยกตามคณะ" rows={stats.facultyCounts as any} color="bg-indigo-500" theme={theme} />
+        <BarList title="ผู้ใช้บริการแยกตามประเภท" rows={(stats as any).roleCounts as any} color="bg-sky-500" theme={theme} />
         <HourChart rows={stats.hourCounts as any} theme={theme} />
         <div className={`p-5 rounded-2xl border ${theme.card}`}>
           <h4 className={`font-bold text-sm mb-4 ${theme.heading}`}>ระดับความเร่งด่วน (Triage)</h4>

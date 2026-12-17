@@ -168,6 +168,7 @@ export function computeStats(visits: any[], students: any[]) {
 
   const symptomCounts = countBy(visits.flatMap(v => categorizeSymptoms(v.symptom).map(r => r.label)));
   const facultyCounts = countBy(visits.map(v => v.faculty));
+  const roleCounts = countBy(visits.map(v => v.patientRole || 'นักศึกษา'));
   const triageCounts = countBy(visits.map(v => v.triage));
   const hourCounts = countBy(visits.map(v => {
     const h = parseInt((v.time || '').split(':')[0], 10);
@@ -176,7 +177,7 @@ export function computeStats(visits: any[], students: any[]) {
   const medCounts = countBy(visits.flatMap(v => v.meds || []));
   const allergenCounts = countBy(students.flatMap(s => s.allergies || []));
 
-  return { total: visits.length, symptomCounts, facultyCounts, triageCounts, hourCounts, medCounts, allergenCounts };
+  return { total: visits.length, symptomCounts, facultyCounts, roleCounts, triageCounts, hourCounts, medCounts, allergenCounts };
 }
 
 // ---------- 8) AI Assistant: ตอบคำถามจากข้อมูลในระบบ ----------

@@ -89,3 +89,20 @@ body,
 .visible-h-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(31, 104, 181, 0.75) !important;
 }
+
+/* รองรับการสั่งพิมพ์ / Save PDF ในหน้ารายงาน */
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  html, body, #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

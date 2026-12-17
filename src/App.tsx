@@ -1441,8 +1441,8 @@ export default function App() {
   // VIEW C: NURSING STAFF & ADMIN DASHBOARD (มุมมองเจ้าหน้าที่ห้องพยาบาล)
   // =========================================================================
   return (
-    <div className={`relative flex h-[100dvh] font-sans overflow-hidden transition-colors duration-300 bg-ksucare-grid ${theme.bg}`}>
-      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+    <div className={`relative flex h-[100dvh] print:h-auto font-sans overflow-hidden print:overflow-visible transition-colors duration-300 bg-ksucare-grid ${theme.bg}`}>
+      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0 no-print">
         <div className="absolute -top-28 right-10 w-[26rem] h-[26rem] rounded-full bg-teal-500/[0.06] dark:bg-teal-400/[0.06] blur-3xl" />
         <div className="absolute -bottom-28 left-48 w-[24rem] h-[24rem] rounded-full bg-sky-500/[0.05] dark:bg-sky-400/[0.05] blur-3xl" />
       </div>
@@ -1556,7 +1556,7 @@ export default function App() {
       )}
 
       {/* DESKTOP COLLAPSIBLE SIDEBAR (>= 1024px) */}
-      <aside className={`hidden md:flex ${sidebarCollapsed ? 'w-20' : 'w-64'} border-r flex-col shrink-0 z-20 backdrop-blur-md transition-all duration-300 ${theme.sidebar}`}>
+      <aside className={`no-print hidden md:flex ${sidebarCollapsed ? 'w-20' : 'w-64'} border-r flex-col shrink-0 z-20 backdrop-blur-md transition-all duration-300 ${theme.sidebar}`}>
         <div className={`h-20 flex items-center ${sidebarCollapsed ? 'px-3 justify-center' : 'px-5 justify-start'} border-b ${theme.sidebarHeader}`}>
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-teal-600 to-sky-500 flex items-center justify-center text-white shadow-lg shadow-teal-500/20 font-bold shrink-0">
@@ -1722,10 +1722,10 @@ export default function App() {
       </aside>
 
       {/* MAIN CONTENT AREA */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden print:overflow-visible">
         
         {/* HEADER BAR */}
-        <header className={`h-16 lg:h-20 border-b flex items-center justify-between px-3 sm:px-6 lg:px-8 z-10 backdrop-blur-md transition-colors duration-300 gap-2 ${theme.header}`}>
+        <header className={`no-print h-16 lg:h-20 border-b flex items-center justify-between px-3 sm:px-6 lg:px-8 z-10 backdrop-blur-md transition-colors duration-300 gap-2 ${theme.header}`}>
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               onClick={() => setMobileMenuOpen(true)}
@@ -1856,7 +1856,7 @@ export default function App() {
         </header>
 
         {pendingEmergencies.length > 0 && (
-          <div className="px-4 sm:px-8 py-2.5 bg-rose-600 text-white flex flex-wrap items-center justify-between gap-2 animate-pulse">
+          <div className="no-print px-4 sm:px-8 py-2.5 bg-rose-600 text-white flex flex-wrap items-center justify-between gap-2 animate-pulse">
             <div className="flex items-center gap-2 text-xs sm:text-sm font-black">
               <Siren size={18} className="shrink-0" />
               <span>เรียกฉุกเฉิน {pendingEmergencies.length} รายการ: {pendingEmergencies.map(e => e.name).join(', ')}</span>
@@ -1866,7 +1866,7 @@ export default function App() {
         )}
 
         {/* MAIN BODY VIEWS */}
-        <main className="flex-1 overflow-y-auto p-3.5 sm:p-6 lg:p-8 pb-24 custom-scrollbar">
+        <main className="flex-1 overflow-y-auto print:overflow-visible p-3.5 sm:p-6 lg:p-8 pb-24 print:p-0 print:pb-0 custom-scrollbar">
           
           {/* VIEW 1: DASHBOARD (2-Column Split HIS Layout) */}
           {activeTab === 'dashboard' && (() => {
@@ -3947,7 +3947,7 @@ export default function App() {
 
           {/* VIEW 6: REPORTS */}
           {activeTab === 'reports' && (
-            <Reports data={{ students, medicines, visits, beds }} theme={theme} addToast={addToast} />
+            <Reports data={{ students, medicines, visits, beds, requests }} theme={theme} addToast={addToast} />
           )}
 
           {/* VIEW 7: AI ASSISTANT (Fallback route) */}
@@ -4416,7 +4416,7 @@ export default function App() {
       </div>
 
       {/* FLOATING AI ASSISTANT WIDGET (มุมขวาล่างสำหรับถาม AI ขณะซักประวัติ) */}
-      <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 flex flex-col items-end">
+      <div className="no-print fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 flex flex-col items-end">
         {/* POPUP CHAT WINDOW */}
         {showAiPopup && (
           <div className={`mb-3 w-[calc(100vw-1.5rem)] sm:w-96 h-[72vh] sm:h-[520px] max-h-[82vh] rounded-3xl border shadow-2xl flex flex-col overflow-hidden backdrop-blur-2xl animate-in slide-in-from-bottom-5 duration-200 ${
