@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { BarChart3, Download, Printer, Sparkles, Users, Siren, Building2, Pill, Calendar } from 'lucide-react';
-import { computeStats, answerQuestion } from '../ai';
+import { BarChart3, Download, Printer, Sparkles, Users, Siren, Building2, Pill, Calendar, Loader2 } from 'lucide-react';
+import { computeStats, answerQuestion, getStockStatus } from '../ai';
 
 type ReportPeriod = 'week' | 'month' | 'quarter' | 'year' | 'all';
 
@@ -110,8 +110,9 @@ function HourChart({ rows, theme }: { rows: [string, number][]; theme: any }) {
 }
 
 export default function Reports({ data, theme, addToast }: { data: any; theme: any; addToast: Function }) {
-  const { visits = [], students = [], requests = [] } = data;
+  const { visits = [], students = [], medicines = [], beds = [], requests = [] } = data;
   const [period, setPeriod] = useState<ReportPeriod>('month');
+  const [exporting, setExporting] = useState(false);
 
   const range = useMemo(() => getPeriodRange(period), [period]);
   const periodLabel = PERIOD_OPTIONS.find(p => p.id === period)?.label || 'ทั้งหมด';
@@ -146,32 +147,246 @@ export default function Reports({ data, theme, addToast }: { data: any; theme: a
   const stats = useMemo(() => computeStats(filteredVisits, students), [filteredVisits, students]);
   const triageColor: Record<string, string> = { 'ฉุกเฉิน': 'bg-rose-500', 'ด่วน': 'bg-amber-500', 'ปกติ': 'bg-emerald-500' };
 
-  const exportCsv = () => {
-    // ส่งออกแบบไม่ระบุชื่อ (ใช้รหัสอ้างอิงการรับบริการแทน) เพื่อนำไปทำสถิติ
-    const header = ['รหัสการรับบริการ', 'วันที่บันทึก', 'เวลา', 'คณะ', 'อาการ', 'ระดับความเร่งด่วน', 'การวินิจฉัย', 'ยาที่จ่าย', 'สถานะ'];
-    const rows = filteredVisits.map((v: any) => {
-      const dt = getVisitDate(v);
-      return [
-        v.id,
-        dt ? dt.toLocaleDateString('th-TH') : '-',
-        v.time,
-        v.faculty,
-        v.symptom,
-        v.triage,
-        v.diagnosis,
-        (v.meds || []).join(' | '),
-        v.status,
+  const exportExcel = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const mod: any = await import('exceljs');
+      const ExcelJS = mod?.Workbook ? mod : mod?.default;
+      const wb = new ExcelJS.Workbook();
+      wb.creator = 'KSUCare System';
+      wb.created = new Date();
+
+      const KSU_BLUE = 'FF1F68B5';
+      const KSU_LIGHT = 'FFEEF6FD';
+      const ZEBRA = 'FFF8FAFC';
+      const BORDER_COLOR = 'FFCBD5E1';
+      const thinBorder: any = {
+        top: { style: 'thin', color: { argb: BORDER_COLOR } },
+        left: { style: 'thin', color: { argb: BORDER_COLOR } },
+        bottom: { style: 'thin', color: { argb: BORDER_COLOR } },
+        right: { style: 'thin', color: { argb: BORDER_COLOR } },
+      };
+
+      const styleTitle = (ws: any, cols: number, title: string, subtitle: string) => {
+        ws.mergeCells(1, 1, 1, cols);
+        ws.mergeCells(2, 1, 2, cols);
+        const r1 = ws.getCell(1, 1);
+        r1.value = title;
+        r1.font = { name: 'Tahoma', size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
+        r1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: KSU_BLUE } };
+        r1.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+        ws.getRow(1).height = 28;
+
+        const r2 = ws.getCell(2, 1);
+        r2.value = subtitle;
+        r2.font = { name: 'Tahoma', size: 10, italic: true, color: { argb: 'FF334155' } };
+        r2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: KSU_LIGHT } };
+        r2.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+        ws.getRow(2).height = 20;
+      };
+
+      const styleTableHeader = (row: any) => {
+        row.height = 24;
+        row.eachCell((cell: any) => {
+          cell.font = { name: 'Tahoma', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1A5493' } };
+          cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+          cell.border = thinBorder;
+        });
+      };
+
+      const autoFit = (ws: any, minW = 12, maxW = 46) => {
+        ws.columns.forEach((col: any) => {
+          let max = minW;
+          col.eachCell({ includeEmpty: false }, (cell: any) => {
+            if (cell.row <= 2) return;
+            const val = String(cell.value ?? '');
+            const lines = val.split('\n');
+            for (const ln of lines) {
+              const len = ln.length + 4;
+              if (len > max) max = len;
+            }
+          });
+          col.width = Math.min(maxW, max);
+        });
+      };
+
+      const rangeText = `${periodLabel}${range ? ` (${range.description})` : ''}`;
+      const exportedAt = new Date().toLocaleString('th-TH');
+
+      // ================= SHEET 1: สรุปภาพรวม =================
+      const wsSum = wb.addWorksheet('สรุปภาพรวม');
+      styleTitle(
+        wsSum,
+        3,
+        'รายงานสรุปสถิติห้องพยาบาล มหาวิทยาลัยกาฬสินธุ์ (KSUCare)',
+        `ช่วงเวลา: ${rangeText} • ส่งออกเมื่อ ${exportedAt} • ไม่ระบุข้อมูลส่วนบุคคล (PDPA)`
+      );
+
+      const addSummarySection = (heading: string, rows: [string, string | number, string][]) => {
+        wsSum.addRow([]);
+        const secRow = wsSum.addRow([heading, 'จำนวน', 'หน่วย / หมายเหตุ']);
+        styleTableHeader(secRow);
+        rows.forEach((r, idx) => {
+          const row = wsSum.addRow(r);
+          row.height = 20;
+          row.eachCell((cell: any, colNum: number) => {
+            cell.font = { name: 'Tahoma', size: 10, bold: colNum === 2 };
+            cell.border = thinBorder;
+            if (idx % 2 === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA } };
+            cell.alignment = { vertical: 'middle', horizontal: colNum === 2 ? 'right' : 'left' };
+          });
+        });
+      };
+
+      addSummarySection('1. ตัวชี้วัดหลัก (KPI)', [
+        ['ผู้รับบริการทั้งหมด', stats.total, 'ครั้ง'],
+        ['กรณีฉุกเฉิน (Triage: ฉุกเฉิน)', filteredVisits.filter((v: any) => v.triage === 'ฉุกเฉิน').length, 'ราย'],
+        ['ส่งต่อโรงพยาบาล', filteredVisits.filter((v: any) => String(v.status || '').includes('ส่งตัว')).length, 'ราย'],
+        ['จำนวนรายการยาที่จ่าย', filteredVisits.reduce((s: number, v: any) => s + (v.meds?.length || 0), 0), 'รายการ'],
+      ]);
+
+      addSummarySection(
+        '2. สรุปคำขอออนไลน์แยกตามบริการ',
+        requestSummary.map(item => [item.label, item.count, 'ครั้ง'])
+      );
+
+      addSummarySection(
+        '3. ผู้ใช้บริการแยกตามประเภท',
+        ((stats as any).roleCounts || []).map(([k, v]: [string, number]) => [k, v, 'ครั้ง'])
+      );
+
+      addSummarySection(
+        '4. ผู้ใช้บริการแยกตามคณะ / หน่วยงาน',
+        (stats.facultyCounts || []).map(([k, v]: [string, number]) => [k || '-', v, 'ครั้ง'])
+      );
+
+      addSummarySection(
+        '5. กลุ่มอาการที่พบบ่อย',
+        (stats.symptomCounts || []).map(([k, v]: [string, number]) => [k, v, 'ครั้ง'])
+      );
+
+      autoFit(wsSum, 16, 52);
+
+      // ================= SHEET 2: ประวัติการรับบริการ =================
+      const wsVisits = wb.addWorksheet('ประวัติการรับบริการ', {
+        views: [{ state: 'frozen', ySplit: 3 }],
+      });
+      const visitHeaders = [
+        'รหัสการรับบริการ', 'วันที่บันทึก', 'เวลา', 'ช่องทางรับบริการ', 'ประเภทผู้รับบริการ',
+        'คณะ / หน่วยงาน', 'สาขาวิชา / ฝ่ายงาน', 'อาการสำคัญ', 'ระดับความเร่งด่วน',
+        'การวินิจฉัย', 'ยาที่จ่าย', 'เตียงพักฟื้น', 'สถานะ',
       ];
-    });
-    const csv = [header, ...rows].map(r => r.map((c: any) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ksucare-report-${period}-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    addToast('ส่งออกรายงานสำเร็จ', `ดาวน์โหลดไฟล์ CSV (${filteredVisits.length} รายการ, ช่วง ${PERIOD_OPTIONS.find(p => p.id === period)?.label})`);
+      styleTitle(
+        wsVisits,
+        visitHeaders.length,
+        'ประวัติการเข้ารับบริการห้องพยาบาล (ไม่ระบุตัวตนตามนโยบาย PDPA)',
+        `ช่วงเวลา: ${rangeText} • จำนวน ${filteredVisits.length} รายการ`
+      );
+      const vHeadRow = wsVisits.addRow(visitHeaders);
+      styleTableHeader(vHeadRow);
+
+      filteredVisits.forEach((v: any, idx: number) => {
+        const dt = getVisitDate(v);
+        const bedName = v.bedId ? (beds.find((b: any) => b.id === v.bedId)?.name || v.bedId) : '-';
+        const channel = v.requestId ? 'คำขอออนไลน์' : 'Walk-in (ห้องพยาบาล)';
+        const row = wsVisits.addRow([
+          v.id || '-',
+          dt ? dt.toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '-',
+          v.time || '-',
+          channel,
+          v.patientRole || 'นักศึกษา',
+          v.faculty || '-',
+          v.department || '-',
+          v.symptom || '-',
+          v.triage || 'ปกติ',
+          v.diagnosis || '-',
+          (v.meds || []).join(', ') || '-',
+          bedName,
+          v.status || '-',
+        ]);
+        row.height = 21;
+        row.eachCell((cell: any, colNum: number) => {
+          const isTriage = colNum === 9;
+          const triageColor =
+            v.triage === 'ฉุกเฉิน' ? 'FFDC2626' : v.triage === 'ด่วน' ? 'FFD97706' : 'FF059669';
+          cell.font = {
+            name: 'Tahoma',
+            size: 10,
+            bold: isTriage,
+            color: isTriage ? { argb: triageColor } : { argb: 'FF0F172A' },
+          };
+          cell.border = thinBorder;
+          if (idx % 2 === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA } };
+          cell.alignment = {
+            vertical: 'middle',
+            horizontal: colNum === 2 || colNum === 3 || colNum === 9 ? 'center' : 'left',
+            wrapText: true,
+          };
+        });
+      });
+      autoFit(wsVisits, 14, 42);
+
+      // ================= SHEET 3: สต็อกยาและเวชภัณฑ์ =================
+      const wsMeds = wb.addWorksheet('สต็อกยาและเวชภัณฑ์', {
+        views: [{ state: 'frozen', ySplit: 3 }],
+      });
+      const medHeaders = [
+        'รหัสยา', 'ชื่อยา / เวชภัณฑ์', 'ชื่อภาษาอังกฤษ', 'หมวดหมู่',
+        'คงเหลือ', 'จุดสั่งซื้อขั้นต่ำ', 'หน่วย', 'สถานะสต็อก', 'Lot ผลิต', 'วันหมดอายุ',
+      ];
+      styleTitle(
+        wsMeds,
+        medHeaders.length,
+        'รายงานคลังยาและเวชภัณฑ์ห้องพยาบาล มหาวิทยาลัยกาฬสินธุ์',
+        `ข้อมูล ณ วันที่ ${exportedAt} • ทั้งหมด ${medicines.length} รายการ`
+      );
+      const mHeadRow = wsMeds.addRow(medHeaders);
+      styleTableHeader(mHeadRow);
+
+      medicines.forEach((m: any, idx: number) => {
+        const stockSt = m.stock <= 0 ? 'หมดสต็อก' : getStockStatus(m);
+        const row = wsMeds.addRow([
+          m.id, m.name, m.en || '-', m.category || '-',
+          m.stock, m.min, m.unit || '-', stockSt, m.lot || '-', m.expiry || '-',
+        ]);
+        row.height = 20;
+        row.eachCell((cell: any, colNum: number) => {
+          const isSt = colNum === 8;
+          const stColor =
+            stockSt === 'หมดสต็อก' || stockSt === 'วิกฤต' ? 'FFDC2626' : stockSt === 'เหลือน้อย' ? 'FFD97706' : 'FF059669';
+          cell.font = {
+            name: 'Tahoma',
+            size: 10,
+            bold: isSt || colNum === 5,
+            color: isSt ? { argb: stColor } : { argb: 'FF0F172A' },
+          };
+          cell.border = thinBorder;
+          if (idx % 2 === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA } };
+          cell.alignment = {
+            vertical: 'middle',
+            horizontal: colNum === 5 || colNum === 6 ? 'right' : colNum === 1 || colNum === 7 || colNum === 8 || colNum === 10 ? 'center' : 'left',
+          };
+        });
+      });
+      autoFit(wsMeds, 12, 42);
+
+      const buffer = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ksucare-report-${period}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+      addToast('ส่งออก Excel สำเร็จ', `ดาวน์โหลดไฟล์ .xlsx 3 ชีต (${filteredVisits.length} รายการ, ช่วง${periodLabel}) เรียบร้อย`);
+    } catch (err: any) {
+      console.error('Excel export error:', err);
+      addToast('ส่งออก Excel ไม่สำเร็จ', err?.message || 'เกิดข้อผิดพลาดในการสร้างไฟล์ .xlsx', 'error');
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
@@ -196,8 +411,13 @@ export default function Reports({ data, theme, addToast }: { data: any; theme: a
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button onClick={exportCsv} className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl bg-teal-600 text-white font-bold text-xs hover:bg-teal-700 shadow-md flex items-center justify-center gap-1.5">
-              <Download size={14} /> ส่งออก Excel (CSV)
+            <button
+              onClick={exportExcel}
+              disabled={exporting}
+              className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl bg-teal-600 text-white font-bold text-xs hover:bg-teal-700 shadow-md flex items-center justify-center gap-1.5 disabled:opacity-60"
+            >
+              {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+              <span>{exporting ? 'กำลังสร้างไฟล์ Excel...' : 'ส่งออก Excel (.xlsx)'}</span>
             </button>
             <button onClick={() => window.print()} className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2 rounded-xl border border-teal-500/30 text-teal-700 dark:text-teal-300 font-bold text-xs hover:bg-teal-500/10 flex items-center justify-center gap-1.5">
               <Printer size={14} /> พิมพ์ / PDF
